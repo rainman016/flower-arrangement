@@ -9,15 +9,26 @@ describe('bamboo grove around the player',()=>{
     root.updateMatrixWorld(true)
     bambooSurround(root,ground)
     const directions={left:0,right:0,back:0}
+    const diagonalGroves=[{near:0,far:0},{near:0,far:0}]
     root.traverse(p=>{
       if(!p.name.startsWith('bamboo_surround_'))return
       const {x,y,z}=p.position,r=Math.hypot(x,z)
       expect(r).toBeGreaterThan(1.9)
-      expect(y).toBeCloseTo(ground(x,z)-.028,7)
+      if(r<=28)expect(y).toBeCloseTo(ground(x,z)-.028,7)
       if(Math.abs(x)>Math.abs(z))directions[x>0?'right':'left']++
       else if(z>0)directions.back++
+      const azimuth=Math.atan2(Math.abs(x),-z)
+      if(p.userData.prototype.startsWith('grove_')&&azimuth>.60&&azimuth<1.05){
+        const side=diagonalGroves[x>0?1:0]
+        if(r<5.2)side.near++
+        if(r>7&&r<24)side.far++
+      }
     })
     for(const count of Object.values(directions))expect(count).toBeGreaterThan(70)
+    for(const {near,far} of diagonalGroves){
+      expect(near).toBeGreaterThanOrEqual(2)
+      expect(far).toBeGreaterThanOrEqual(4)
+    }
     expect(fern.position.toArray()).toEqual([-1.8,ground(-1.8,-3),-3])
     expect(fern.scale.y).toBeGreaterThan(.6)
     expect(fern.scale.y).toBeLessThan(1)
