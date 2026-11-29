@@ -16,8 +16,8 @@ export function bambooSurround(root:Object3D,ground:HeightAt,kit?:Object3D){
   }
   let seed=81731,planted=0
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-  const add=(kind:string,x:number,z:number,width:number,height=width)=>{
-    const plant=new Object3D();plant.name='bamboo_surround_'+planted++
+  const add=(kind:string,x:number,z:number,width:number,height=width,prefix='bamboo_surround_')=>{
+    const plant=new Object3D();plant.name=prefix+planted++
     plant.userData.prototype=kind
     const footprint=footprints.get(kind),sx=footprint?width/footprint.width:width,sy=footprint?height/footprint.height:height
     const outer=Math.hypot(x,z)>28
@@ -143,6 +143,73 @@ export function bambooSurround(root:Object3D,ground:HeightAt,kit?:Object3D){
     node.updateMatrixWorld(true);shortened++
   })
   root.userData.bambooSurround={planted,shortened,omitted}
+  // Ground cover occupies a separate, irregular layer between clusters of
+  // young bamboo. Start behind the live foreground and keep the main path open.
+  const slopeGround=['fern','understory','ground_herb_0','ground_herb_1']
+  for(const side of [-1,1]){
+    // The exposed sill turns from the path shoulder onto the side bank.
+    // Overlap a few wide fronds and shrubs along the contour.
+    const sill=side===1
+      ? [[7.7,-4.9],[8.45,-3.5],[9.8,-2.5],[11.4,-1.6],[7.08,-1.4],[8.37,-.8],[9.2,.55]]
+      : [[7.4,-5.4],[8.1,-3.7],[9.5,-2.7],[10.5,-.4],[7.6,-1.3],[8.7,.65]]
+    for(const [x,z] of sill){
+      add('understory',side*x,z,2.2+random()*.62,.88+random()*.24,'bamboo_slope_cover_')
+      add('fern',side*(x-.61),z+.37,1.48+random()*.49,.47+random()*.25,'bamboo_slope_cover_')
+      add('fern',side*(x+.56),z-.58,1.67+random()*.47,.52+random()*.29,'bamboo_slope_cover_')
+    }
+    for(const [row,radius] of [7.7,9.8,12.5,15.6,19.5,23].entries()){
+      const stride=1.55/radius
+      for(let bearing=.55+stride*random();bearing<3.11;bearing+=stride){
+        const angle=bearing+(random()-.5)*stride*.78,distance=radius+(random()-.5)*2.2
+        const x=side*Math.sin(angle)*distance,z=-Math.cos(angle)*distance
+        if(z<0&&Math.abs(x)<4.1)continue
+        if(.57+.23*Math.sin(x*.87+z*.63)+.19*Math.cos(z*.64-x*.23)<random())continue
+        const kind=slopeGround[Math.floor(random()*slopeGround.length)]
+        add(kind,x,z,1.3+random()*.79,.52+random()*.53,'bamboo_slope_cover_')
+        if(row<3&&random()<.5){
+          add('fern',x+side*.49,z-.46,1.12+random()*.55,.34+random()*.27,'bamboo_slope_cover_')
+        }
+      }
+    }
+  }
+}
+
+/** Close the middle slope behind the first line of adult bamboo. */
+export function bambooSlopeGrove(root:Object3D,ground:HeightAt){
+  let seed=28953,planted=0
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+  const add=(x:number,z:number,width:number,height:number)=>{
+    if(Math.abs(x)<3.7&&z<0)return
+    const node=new Object3D()
+    node.name='bamboo_slope_'+planted
+    node.userData.prototype='grove_'+planted%3
+    const radius=Math.hypot(x,z)
+    const floor=radius>28?bambooOuterGroundHeight(ground,x,z):ground(x,z)
+    node.position.set(x,floor-.085,z)
+    node.scale.set(width,height,width*(.87+.28*random()))
+    node.rotation.set((random()-.5)*.22,random()*Math.PI*2,(random()-.5)*.2)
+    root.add(node);node.updateMatrixWorld(true);planted++
+  }
+  for(const [slope,radius] of [7.3,9.1,11.3,14.2,17.7,21.4,25.4,31.5,38.5].entries()){
+    const lower=slope<7
+    const step=(lower?1.35:2.5)/radius
+    for(const side of [-1,1]){
+      const first=.55+step*random()
+      for(let bearing=first;bearing<Math.PI+.04;bearing+=step){
+        const angle=bearing+(random()-.5)*step*.82
+        const radiusAt=radius+(random()-.5)*(lower?1.45:3.8)
+        const x=side*Math.sin(angle)*radiusAt,z=-Math.cos(angle)*radiusAt
+        const patch=.5+.5*Math.sin(x*.87+z*.51)*Math.cos(z*.42-x*.38)
+        if(random()<.10+.17*(1-patch))continue
+        // Young bamboo puts the leaves at eye height; a few tall stems bridge
+        // the back of each patch into the adult canopy already on the slope.
+        const adult=!lower||random()<.19
+        if(adult)add(x,z,.79+random()*.37,1.1+random()*.55)
+        else add(x,z,.83+random()*.52,.23+.30*random()+.10*patch)
+      }
+    }
+  }
+  root.userData.bambooSlopeGrove={planted}
 }
 
 /** A clump can have several culm feet across a slope; anchor height alone is insufficient. */

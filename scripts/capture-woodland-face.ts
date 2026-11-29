@@ -68,7 +68,7 @@ export function capture(){
     const bambooFront=forward&&a.read().ritual.sceneId==='bamboo'
     // The rear view does not need the frontal path’s fine silhouettes. Retain
     // matched colour/depth sampling in each face, including the two side views.
-    const colourSize=bambooFront?2048:bamboo?(f[1]===-1?512:f[1]===1?768:f[2]===1?960:1280):forward?960:pixels
+    const colourSize=bambooFront?2048:bamboo?(f[1]===-1?512:f[1]===1?768:f[2]===1?896:1152):forward?960:pixels
     const colourQuality=bamboo?(bambooFront?.83:.75):.87
     // Matching pixel centres are essential: a coarser nearest-depth image
     // punched square sky holes through the separately filtered leaf silhouettes.

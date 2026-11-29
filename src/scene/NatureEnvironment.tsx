@@ -20,7 +20,7 @@ import {woodlandHorizon} from './WoodlandHorizon'
 import {bambooCulmLOD,bambooLeafLOD,bambooMiddleGrove,bambooOuterGround,continueBambooGround,keepBambooPlant} from './BambooDepth'
 import {lowWoodlandQuality} from './render-quality'
 import {bambooCanopy} from './BambooCanopy'
-import {bambooSurround,seatBambooGroves,seatBambooRocks} from './BambooSurround'
+import {bambooSlopeGrove,bambooSurround,seatBambooGroves,seatBambooRocks} from './BambooSurround'
 import {capturePreparedNature} from './prepared-nature-capture'
 import {bambooBanks} from './BambooBanks'
 import {bambooSunlight,bambooSunSampling,bambooSunResponse,type BambooSunlight} from './BambooSunlight'
@@ -346,6 +346,7 @@ export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,dis
     const heightAt=shaped?.at??originalGround
     if(openBambooPath&&heightAt)bambooMiddleGrove(root,heightAt)
     if(openBambooPath&&heightAt)bambooSurround(root,heightAt,kit.scene)
+    if(openBambooPath&&heightAt)bambooSlopeGrove(root,heightAt)
     const releaseBambooOuter=openBambooPath&&heightAt?bambooOuterGround(root,heightAt,floor):null
     const bankMesh=root.getObjectByName('root_bank_soil')
     const bankHeight=bankAtlas&&heightAt&&bankMesh instanceof Mesh?creekBankHeight(bankMesh,heightAt,channel instanceof Mesh?channel:undefined):null
