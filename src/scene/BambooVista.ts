@@ -1,9 +1,10 @@
 import {
-  BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group,
+  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group,
   IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, Vector3,
   type Material,
 } from 'three'
 import type {HeightAt} from './terrain-height'
+import {bambooCottage} from './BambooCottage'
 
 const turn = Math.PI * 2
 const wrapped = (angle: number, peak: number) => Math.atan2(Math.sin(angle - peak), Math.cos(angle - peak))
@@ -129,64 +130,13 @@ export function bambooVista(ground: HeightAt) {
   batches.push(tops)
   group.add(tops)
 
-  const cottage = new Group()
-  cottage.name = 'bamboo_hillside_cottage'
+  const house = bambooCottage()
+  const cottage = house.group
   cottage.position.set(houseX, ground(houseX, houseZ) - .16, houseZ)
   cottage.scale.setScalar(.93)
   // One end faces the gap so the gable reads even from below the eave.
   cottage.rotation.y = Math.atan2(-houseX, -houseZ) + 1.02
   group.add(cottage)
-  const plaster = matte('#9a907e')
-  const stone = matte('#6b6c5d')
-  const timber = matte('#514a3a')
-  const slate = matte('#394440')
-  const slateLit = matte('#535e55')
-  const opening = matte('#393a30')
-  const box = (name: string, dimensions: [number, number, number], position: [number, number, number], material: Material) => {
-    const mesh = new Mesh(keep(new BoxGeometry(...dimensions)), material)
-    mesh.name = name
-    mesh.position.set(...position)
-    cottage.add(mesh)
-    return mesh
-  }
-  box('cottage_stone_footing', [4.86,.5,3.47], [0,.05,0], stone)
-  box('cottage_plaster_wall', [4.52,1.91,3.13], [0,1.24,0], plaster)
-  box('cottage_front_eave', [5.04,.17,.17], [0,2.25,1.73], timber)
-  const rise = .94
-  const run = 1.94
-  const pitch = Math.atan2(rise, run)
-  const roofLength = Math.hypot(rise, run)
-  const tileCount = 31
-  const tiles = new InstancedMesh(keep(new BoxGeometry(.027,.047,roofLength)), matte('#59665a'), tileCount * 2)
-  tiles.name = 'cottage_tile_channels'
-  const tile = new Object3D()
-  for (const side of [-1, 1]) {
-    const roof = box('cottage_roof_slope', [5.03,.13,roofLength], [0,2.38 + rise / 2,side * run / 2], side > 0 ? slateLit : slate)
-    roof.rotation.x = side * pitch
-    tile.rotation.x = roof.rotation.x
-    for (let i = 0; i < tileCount; i++) {
-      tile.position.set(-2.42 + i * 4.84 / (tileCount - 1),roof.position.y + .074,roof.position.z + side * .034)
-      tile.updateMatrix()
-      tiles.setMatrixAt((side < 0 ? 0 : tileCount) + i,tile.matrix)
-    }
-    const gable = keep(new BufferGeometry())
-    gable.setAttribute('position', new Float32BufferAttribute([
-      side * 2.259,2.18,-1.57, side * 2.259,2.18,1.57, side * 2.259,3.27,0,
-    ],3))
-    gable.setIndex(side > 0 ? [0,2,1] : [0,1,2])
-    cottage.add(new Mesh(gable, plaster))
-    const fascia = box('cottage_gable_eave', [.072,.17,roofLength + .07],
-      [-2.535,2.38 + rise / 2,side * run / 2], slate)
-    fascia.rotation.x = side * pitch
-  }
-  tiles.computeBoundingSphere()
-  batches.push(tiles)
-  cottage.add(tiles)
-  box('cottage_tile_ridge', [5.1,.13,.18], [0,3.34,0], slate)
-  box('cottage_door', [.65,1.31,.075], [.18,.96,1.58], timber)
-  box('cottage_window', [.64,.49,.071], [-1.11,1.46,1.58], opening)
-  box('cottage_window_sill', [.77,.072,.11], [-1.11,1.17,1.60], timber)
-  box('cottage_end_window', [.08,.51,.63], [-2.29,1.49,.20], opening)
 
   return {
     group,
@@ -194,6 +144,7 @@ export function bambooVista(ground: HeightAt) {
       batches.forEach(batch => batch.dispose())
       geometries.forEach(geometry => geometry.dispose())
       materials.forEach(material => material.dispose())
+      house.dispose()
     },
   }
 }
