@@ -2,6 +2,7 @@ import {BufferGeometry,Color,DoubleSide,Float32BufferAttribute,Mesh,MeshStandard
 import type {HeightAt} from './terrain-height'
 import {bambooPathCenter} from './BambooDepth'
 import {bambooBacklitLeaves} from './BambooBacklitLeaves'
+import {bambooVistaClearing} from './BambooVista'
 
 type Batch={p:number[];c:number[];uv:number[];bend:number[];phase:number[];ix:number[]}
 const batch=():Batch=>({p:[],c:[],uv:[],bend:[],phase:[],ix:[]})
@@ -170,6 +171,7 @@ export function bambooCanopy(root:Object3D,ground:HeightAt){
     // Sprays grow out from the inner side grove and cross above the player’s
     // sightline. The lower branches screen the open slope behind the culms.
     for(const [i,[x,z]] of [[4.35,-4.42],[5.04,-2.94],[5.22,-.9],[5.32,1.43],[4.76,2.91],[3.42,4.48]].entries()){
+      if(bambooVistaClearing(x*side,z)>.54)continue
       for(let level=0;level<3;level++){
         const branch=attached(x*side,z,1.58+level*.99+random()*.48)
         const azimuth=Math.atan2(z<0?.6:-.52,-side)+(random()-.5)*1.08
@@ -184,6 +186,7 @@ export function bambooCanopy(root:Object3D,ground:HeightAt){
         const angle=.59+(i/(count-1))**1.35*2.15+(random()-.5)*.16
         const distance=radius+(random()-.5)*1.8
         const x=side*Math.sin(angle)*distance,z=-Math.cos(angle)*distance
+        if(bambooVistaClearing(x,z)>.54)continue
         const phase=random()*Math.PI*2
         const branch=attached(x,z,.86+random()*2.65)
         const fanHeading=Math.atan2(side*Math.sin(angle),Math.cos(angle))+(random()-.5)*1.5

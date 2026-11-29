@@ -8,6 +8,7 @@ import {streamSurface} from './StreamSurface'
 import {terrainSampler} from './terrain-height'
 import {creekBankHeight} from './CreekBank'
 import {canopyLight} from './CanopyLight'
+import {bambooVista} from './BambooVista'
 
 export default function PreparedNature({prepared}:{prepared:Prepared}){
   const {camera,gl,invalidate}=useThree(),active=useRef(false)
@@ -30,8 +31,10 @@ export default function PreparedNature({prepared}:{prepared:Prepared}){
     const water=source instanceof Mesh&&openings?streamSurface(source,prepared.waterY??-.133,camera,clock,openings,height,undefined,root):null
     source?.removeFromParent();if(water){water.name='creek_surface';root.add(water)}
     installInstanceVisibility(root)
+    const vista=prepared.sceneId==='bamboo'&&ground?bambooVista(ground):null
+    if(vista)root.add(vista.group)
     runtimeMark('nature-assemble-ready')
-    return {root,water,openings}
+    return {root,water,openings,vista}
   },[prepared,camera])
   useEffect(()=>{
     const preference=matchMedia('(prefers-reduced-motion: reduce)');let timer:ReturnType<typeof setInterval>|undefined
@@ -45,7 +48,7 @@ export default function PreparedNature({prepared}:{prepared:Prepared}){
     sync();preference.addEventListener('change',sync);document.addEventListener('visibilitychange',sync)
     return()=>{if(timer)clearInterval(timer);preference.removeEventListener('change',sync);document.removeEventListener('visibilitychange',sync)}
   },[gl,invalidate])
-  useEffect(()=>()=>{scene.water?.dispose();scene.water?.geometry.dispose();scene.openings?.dispose()},[scene])
+  useEffect(()=>()=>{scene.water?.dispose();scene.water?.geometry.dispose();scene.openings?.dispose();scene.vista?.dispose()},[scene])
   useFrame((_,delta)=>{if(active.current)prepared.clock.value+=Math.min(.1,delta);scene.root.userData.renderedFrames++})
   return <primitive object={scene.root}/>
 }

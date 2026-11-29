@@ -17,6 +17,7 @@ import {woodlandLitter} from './WoodlandLitter'
 import {shapeWoodlandGround} from './WoodlandGroundShape'
 import {woodlandSkyView} from './WoodlandSkyView'
 import {woodlandHorizon} from './WoodlandHorizon'
+import {bambooVista,frameBambooVista} from './BambooVista'
 import {bambooCulmLOD,bambooLeafLOD,bambooMiddleGrove,bambooOuterGround,continueBambooGround,keepBambooPlant} from './BambooDepth'
 import {lowWoodlandQuality} from './render-quality'
 import {bambooCanopy} from './BambooCanopy'
@@ -348,6 +349,7 @@ export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,dis
     if(openBambooPath&&heightAt)bambooSurround(root,heightAt,kit.scene)
     if(openBambooPath&&heightAt)bambooSlopeGrove(root,heightAt)
     const releaseBambooOuter=openBambooPath&&heightAt?bambooOuterGround(root,heightAt,floor):null
+    if(openBambooPath)frameBambooVista(root)
     const bankMesh=root.getObjectByName('root_bank_soil')
     const bankHeight=bankAtlas&&heightAt&&bankMesh instanceof Mesh?creekBankHeight(bankMesh,heightAt,channel instanceof Mesh?channel:undefined):null
     const grass=composed&&heightAt?detailForestFloor(root,kit.scene,heightAt,sceneId,bankHeight):null
@@ -984,13 +986,14 @@ export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,dis
     const releaseDistance=distance?selectWoodlandDistance(root,false,sceneId==='bamboo'&&distance.userData.layeredCapture===true):undefined
     if(distance)root.add(distance)
     capturePreparedNature(root,time,oldWater instanceof Mesh?oldWater:undefined,waterLevel.y)
+    const vista=openBambooPath&&heightAt?bambooVista(heightAt):null
     root.userData.distantCanopy=[...farLeaves].map(([src,lod])=>[src.index?.count,lod.index?.count])
-    return {root,owned,instancesOwned,releaseDistance,water,eave,span,heightAt,soilShade,grass,openings,farLeaves,carved,releaseLitter,releaseShingle,shaped,skyView,releaseHorizon,bambooGround,releaseBambooOuter,releaseBambooCanopy,bambooBank}
+    return {root,owned,instancesOwned,releaseDistance,water,eave,span,heightAt,soilShade,grass,openings,farLeaves,carved,releaseLitter,releaseShingle,shaped,skyView,releaseHorizon,bambooGround,releaseBambooOuter,releaseBambooCanopy,bambooBank,vista}
   },[model,kit,sceneId,time,gl,floor,bankAtlas,camera,distance])
   useEffect(()=>()=>{nature.owned.forEach(m=>m.dispose());nature.instancesOwned.forEach(m=>m.dispose());nature.water?.dispose();nature.water?.geometry.dispose();nature.soilShade?.dispose();nature.releaseLitter?.();nature.releaseDistance?.();nature.releaseShingle?.();nature.shaped?.dispose();nature.skyView?.dispose();nature.grass?.dispose();nature.openings.dispose();nature.carved?.dispose()},[nature])
   useEffect(()=>()=>{nature.farLeaves.forEach((lod,source)=>{if(lod!==source)lod.dispose()})},[nature])
   useEffect(()=>()=>{nature.bambooGround?.dispose();nature.releaseBambooOuter?.();nature.releaseBambooCanopy?.();nature.bambooBank?.dispose()},[nature])
-  useEffect(()=>()=>nature.releaseHorizon?.(),[nature])
+  useEffect(()=>()=>{nature.releaseHorizon?.();nature.vista?.dispose()},[nature])
   useEffect(()=>{
     const preference=matchMedia('(prefers-reduced-motion: reduce)')
     let timer:ReturnType<typeof setInterval>|undefined
@@ -1010,6 +1013,7 @@ export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,dis
   })
   return <group dispose={null} name="three_dimensional_nature">
     <primitive object={nature.root}/>
+    {nature.vista&&<primitive object={nature.vista.group}/>}
     {sceneId==='rain'&&nature.heightAt&&<><Rain time={time} eave={nature.eave} span={nature.span} heightAt={nature.heightAt}/><RainRipples time={time} eave={nature.eave} span={nature.span} heightAt={nature.heightAt}/></>}
   </group>
 }

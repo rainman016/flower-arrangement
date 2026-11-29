@@ -582,8 +582,22 @@
       "license": "Project generated from licensed source textures"
     },
     {
+      "id": "prepared-texture-cf501f0c777b61b66e44",
+      "file": "assets/prepared/textures/cf501f0c777b61b66e44.webp",
+      "source": "scripts/bake-prepared-nature.mjs",
+      "provenance": "Original encoded prepared texture",
+      "license": "Project generated from licensed source textures"
+    },
+    {
+      "id": "prepared-texture-881bc0d54b0003167e5c",
+      "file": "assets/prepared/textures/881bc0d54b0003167e5c.webp",
+      "source": "scripts/bake-prepared-nature.mjs",
+      "provenance": "Original encoded prepared texture",
+      "license": "Project generated from licensed source textures"
+    },
+    {
       "id": "distance-bamboo",
-      "file": "assets/woodland-distance/bamboo-deeba30f7c5b.bin",
+      "file": "assets/woodland-distance/bamboo-e5da97a1fe7b.bin",
       "distanceFor": "assets/environments/bamboo-garden-v17.glb",
       "source": "scripts/capture-woodland-face.ts",
       "provenance": "Six views of the authored 3D forest with measured depths from the seated player eye.",
@@ -591,7 +605,7 @@
     },
     {
       "id": "prepared-bamboo",
-      "file": "assets/prepared/bamboo-53f4605d2d26.pns",
+      "file": "assets/prepared/bamboo-4fe49eecdc24.pns",
       "preparedTextures": [
         "prepared-texture-61f7b445b8c49826f3c5",
         "prepared-texture-40cea65d8aa4ee73a93b",
@@ -616,17 +630,17 @@
         "prepared-texture-1d28eaf560c84fc17126",
         "prepared-texture-bc45652a098bec72b7cd",
         "prepared-texture-82ed67e9d00356158f1c",
-        "prepared-texture-8bac173e50b78dbdebc3",
-        "prepared-texture-e08dfa7b9788e4f1f573",
-        "prepared-texture-5b2f2d5575d6ad4bbba0",
-        "prepared-texture-6aa18924596a9e4f0703",
-        "prepared-texture-1d9a3d5de4c1600eca93",
-        "prepared-texture-6b7dc3296e00b69c5522",
-        "prepared-texture-e5b56a327b5400719698",
-        "prepared-texture-c40ff9cba3fd287b8e81",
-        "prepared-texture-34ab6624d3c8d5e366c7",
-        "prepared-texture-e159b34935ee42889dbd",
-        "prepared-texture-ba2697c2a2516bba1f91"
+        "prepared-texture-51138b026bd67e4ddd9e",
+        "prepared-texture-108d62ce3a272d234480",
+        "prepared-texture-dcef27d1e492bb0d5e2d",
+        "prepared-texture-98ca3887eb27e7879b4e",
+        "prepared-texture-034bde6e0fc346017129",
+        "prepared-texture-213fd266f85b2cd3d3d7",
+        "prepared-texture-533f66a869ae221180e2",
+        "prepared-texture-732c6a1395c3c0465dca",
+        "prepared-texture-c752a2d25e8005961a2b",
+        "prepared-texture-74730da1d6ace916a7e5",
+        "prepared-texture-241b2a313fd553a2d208"
       ],
       "preparedFor": "assets/environments/bamboo-garden-v17.glb",
       "source": "scripts/bake-prepared-nature.mjs",
@@ -634,92 +648,78 @@
       "license": "Project generated from the licensed source geometry"
     },
     {
-      "id": "prepared-texture-cf501f0c777b61b66e44",
-      "file": "assets/prepared/textures/cf501f0c777b61b66e44.webp",
+      "id": "prepared-texture-51138b026bd67e4ddd9e",
+      "file": "assets/prepared/textures/51138b026bd67e4ddd9e.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-881bc0d54b0003167e5c",
-      "file": "assets/prepared/textures/881bc0d54b0003167e5c.webp",
+      "id": "prepared-texture-108d62ce3a272d234480",
+      "file": "assets/prepared/textures/108d62ce3a272d234480.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-8bac173e50b78dbdebc3",
-      "file": "assets/prepared/textures/8bac173e50b78dbdebc3.webp",
+      "id": "prepared-texture-dcef27d1e492bb0d5e2d",
+      "file": "assets/prepared/textures/dcef27d1e492bb0d5e2d.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-e08dfa7b9788e4f1f573",
-      "file": "assets/prepared/textures/e08dfa7b9788e4f1f573.webp",
+      "id": "prepared-texture-98ca3887eb27e7879b4e",
+      "file": "assets/prepared/textures/98ca3887eb27e7879b4e.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-5b2f2d5575d6ad4bbba0",
-      "file": "assets/prepared/textures/5b2f2d5575d6ad4bbba0.webp",
+      "id": "prepared-texture-034bde6e0fc346017129",
+      "file": "assets/prepared/textures/034bde6e0fc346017129.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-6aa18924596a9e4f0703",
-      "file": "assets/prepared/textures/6aa18924596a9e4f0703.webp",
+      "id": "prepared-texture-213fd266f85b2cd3d3d7",
+      "file": "assets/prepared/textures/213fd266f85b2cd3d3d7.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-1d9a3d5de4c1600eca93",
-      "file": "assets/prepared/textures/1d9a3d5de4c1600eca93.webp",
+      "id": "prepared-texture-533f66a869ae221180e2",
+      "file": "assets/prepared/textures/533f66a869ae221180e2.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-6b7dc3296e00b69c5522",
-      "file": "assets/prepared/textures/6b7dc3296e00b69c5522.webp",
+      "id": "prepared-texture-732c6a1395c3c0465dca",
+      "file": "assets/prepared/textures/732c6a1395c3c0465dca.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-e5b56a327b5400719698",
-      "file": "assets/prepared/textures/e5b56a327b5400719698.webp",
+      "id": "prepared-texture-c752a2d25e8005961a2b",
+      "file": "assets/prepared/textures/c752a2d25e8005961a2b.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-c40ff9cba3fd287b8e81",
-      "file": "assets/prepared/textures/c40ff9cba3fd287b8e81.webp",
+      "id": "prepared-texture-74730da1d6ace916a7e5",
+      "file": "assets/prepared/textures/74730da1d6ace916a7e5.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
     },
     {
-      "id": "prepared-texture-34ab6624d3c8d5e366c7",
-      "file": "assets/prepared/textures/34ab6624d3c8d5e366c7.webp",
-      "source": "scripts/bake-prepared-nature.mjs",
-      "provenance": "Original encoded prepared texture",
-      "license": "Project generated from licensed source textures"
-    },
-    {
-      "id": "prepared-texture-e159b34935ee42889dbd",
-      "file": "assets/prepared/textures/e159b34935ee42889dbd.webp",
-      "source": "scripts/bake-prepared-nature.mjs",
-      "provenance": "Original encoded prepared texture",
-      "license": "Project generated from licensed source textures"
-    },
-    {
-      "id": "prepared-texture-ba2697c2a2516bba1f91",
-      "file": "assets/prepared/textures/ba2697c2a2516bba1f91.webp",
+      "id": "prepared-texture-241b2a313fd553a2d208",
+      "file": "assets/prepared/textures/241b2a313fd553a2d208.webp",
       "source": "scripts/bake-prepared-nature.mjs",
       "provenance": "Original encoded prepared texture",
       "license": "Project generated from licensed source textures"
