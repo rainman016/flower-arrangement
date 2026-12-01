@@ -503,7 +503,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
       world.active={kind:'carry',id:hand.id}
       useCoreStore.setState({carriedProp:hand.id==='vase'||hand.id==='scissors'?hand.id:null})
       if(hand.id==='cup')state().holdCup(true)
-      else if(!isTool(hand.id))state().select(hand.id)
+      else if(!isTool(hand.id)&&!state().trimMoving)state().select(hand.id)
       carryContents(world,hand.id);canvas.style.cursor='grabbing'
       state().tell(hand.id==='cup'?(pourHint()||'点花瓶倒水，点桌面放下。'):'已抬起。移向桌面任意位置，再点一下放下。')
     }
@@ -551,8 +551,9 @@ export default function RitualControls({world}:{world:CoreWorld}){
       if(s.insertPreview){intercept(e);return}
       if(s.pourPhase==='paused'){intercept(e);return}
       if(s.vaseFocus)return
-      // Whole-branch pickup and clipping belong to CoreControls in these two stages.
-      if(stage==='observe'||stage==='trim')return
+      const movingTrim=stage==='trim'&&s.trimMoving
+      // Close inspection and clipping belong to CoreControls.
+      if(stage==='observe'||stage==='trim'&&!movingTrim)return
       if(stage==='arrival'){t.drag=true;t.x=e.clientX;t.y=e.clientY;canvas.setPointerCapture(e.pointerId);intercept(e);return}
       if(stage==='bless'){
         const hit=pick(e);if(isOfferingTarget(hit)){useCoreStore.setState({offering:performance.now()});s.updateRitual({line:1});invalidate()}
@@ -562,7 +563,8 @@ export default function RitualControls({world}:{world:CoreWorld}){
       if(stage==='arrange'&&s.heldId&&!carrying.current&&e.button===0&&!e.shiftKey)return
       const held=carrying.current,hit=held?null:pick(e,true),hand=held??hit
       if(!hand)return
-      if(!held&&!isTool(hand.id)&&stage!=='prepare'&&stage!=='tidy')return
+      if(movingTrim&&(isTool(hand.id)||s.history.present.flowers.find(f=>f.id===hand.id)?.location==='vase'))return
+      if(!held&&!isTool(hand.id)&&stage!=='prepare'&&stage!=='tidy'&&!movingTrim)return
       if(!held&&s.heldId&&e.button===0&&!e.shiftKey&&stage!=='prepare'&&stage!=='tidy')return
       intercept(e)
       const grab=held?held.grab:startGrab(hand.root,hit!.point,refCamera)
@@ -625,6 +627,10 @@ export default function RitualControls({world}:{world:CoreWorld}){
         if(['opening','return','done','arrival','bless'].includes(s.ritual?.stage??'')){
           const target=s.ritual?.stage==='bless'&&isOfferingTarget(pick(e))
           canvas.title=target?'送出祝愿':'';canvas.style.cursor=s.ritual?.stage==='arrival'?'grab':target?'pointer':'default';e.stopImmediatePropagation()
+        }else if(s.ritual?.stage==='trim'&&s.trimMoving){
+          const hit=pick(e,true)
+          const flower=hit&&!isTool(hit.id)&&s.history.present.flowers.find(f=>f.id===hit.id)?.location!=='vase'
+          canvas.style.cursor=flower?'grab':'default';e.stopImmediatePropagation()
         }else if(['prepare','tidy'].includes(s.ritual?.stage??'')&&pick(e,true)){canvas.style.cursor='grab';e.stopImmediatePropagation()}
         return
       }

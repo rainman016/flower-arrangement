@@ -391,6 +391,27 @@ try{
     verify('滚轮放大仍居中且赏花按钮停在原位',zoomed.height>rotated.height*1.015&&Math.abs(zoomed.cx)<.14&&stays(observeBar,afterZoomBar))
     await button('看好了，开始修剪');await checkRail();await wait(750)
     verify('转入修剪时花枝放回原位',!(await read()).held)
+    const moveBar=await actionBox('移动花材'),pageWidth=page.viewportSize().width
+    verify('移动花材按钮位于画面中部且可点',moveBar.height>=44&&moveBar.x>pageWidth*.25&&moveBar.x+moveBar.width<pageWidth*.75)
+    const beforeMove=(await read()).history.present
+    const moveGrip=await visibleDeskPoint(page,f.id,'part-stem')
+    assert.ok(moveGrip,'移动花材前能点到桌面花枝')
+    const [moveTarget]=await deskMouseTargets(page,f.id,moveGrip,[[-.24,.18]],true)
+    await button('移动花材')
+    verify('移动花材不拿剪、不打开剪口',!(await read()).tool&&await page.getByRole('button',{name:'完成移动',exact:true}).isVisible())
+    await click(moveGrip)
+    await page.waitForFunction(id=>window.__coreInspect.world.active?.kind==='carry'&&window.__coreInspect.world.active.id===id,f.id)
+    await page.mouse.move(moveTarget.x,moveTarget.y,{steps:8})
+    if(id==='bamboo')await page.screenshot({path:resolve(dir,'trim-move.png')})
+    await click(moveTarget)
+    const moved=(await read())
+    const original=beforeMove.flowers.find(item=>item.id===f.id)
+    const placed=moved.history.present.flowers.find(item=>item.id===f.id)
+    verify('在修剪阶段可移动整枝且保留长度',!moved.tool&&placed.location==='table'&&placed.length===f.length&&Math.hypot(placed.table[0]-original.table[0],placed.table[2]-original.table[2])>.06)
+    await page.keyboard.press('Control+z')
+    verify('一次撤销恢复花材原位',JSON.stringify((await read()).history.present)===JSON.stringify(beforeMove))
+    await button('完成移动')
+    await wait(450)
     const cutSpot=(id,at=.035)=>page.evaluate(({id,at})=>{
       const a=window.__coreInspect,root=a.world.flowers.get(id),mesh=root.getObjectByName('part-stem').children[0]
       const p=mesh.geometry.getAttribute('position'),v=new a.Vector3()
@@ -415,11 +436,13 @@ try{
       // Keep the marked rectangle's 240 × 408 size around the common observation/cutting centre.
       const centerX=1182/2,centerY=676*.5125
       verify('修剪草穗的中心稳定且整枝进入中央工作区',(await read()).held===grass.id&&Math.abs(bounds.cx)<.03&&Math.abs(bounds.cy+.025)<.04&&trimGrass.left>=centerX-120&&trimGrass.right<=centerX+120&&trimGrass.top>=centerY-204&&trimGrass.bottom<=centerY+204&&bounds.height>.45)
+      const tools=await page.locator('.trim-workspace').boundingBox()
+      verify('中央工具栏避开拿近的花尖',tools.y+tools.height<trimGrass.top)
       await page.screenshot({path:resolve(dir,'trim-grass-center.png')})
       const tip=await pos(grass.id,[0,grass.length,0])
       await drag(tip,{x:tip.x+35,y:tip.y+15})
       await aim(pos('scissors',[0,-.0014,-.005]))
-      verify('悬停桌上花剪时桌边裁剪按钮有提示',await page.locator('.desk-trim-trigger').evaluate(n=>n.hasAttribute('data-near')))
+      verify('悬停桌上花剪时中央裁剪按钮有提示',await page.locator('.desk-trim-trigger').evaluate(n=>n.hasAttribute('data-near')))
       await button('裁剪');await wait(650)
       const turned=await dimensions(grass.id),shears=await pos('scissors',[0,-.0014,-.005])
       verify('草穗转向与拿剪后仍居中，剪在右侧',Math.abs(turned.cx)<.06&&Math.abs(turned.cy+.08)<.07&&shears.x>1182*.62)
@@ -458,6 +481,8 @@ try{
     if(id==='bamboo'){
       await click(pos(f.id,[0,f.length,0]));await wait(750)
       await click(pos('scissors',[0,-.0014,-.005]));await wait(650)
+      verify('点桌上花剪不会自动进入裁剪',!(await read()).tool)
+      await button('裁剪');await wait(450)
       const trimBar=await actionBox('收剪')
       await button('选剪口')
       verify('剪口展开时花剪按钮固定',stays(trimBar,await actionBox('收剪'))&&await page.getByRole('button',{name:'确认剪下'}).isVisible())

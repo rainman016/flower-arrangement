@@ -16,6 +16,7 @@ type CoreStore={
   ritual:Ritual|null; cupHeld:boolean; pourPhase:PourPhase; offering:number
   openJourney:()=>boolean; newJourney:(scene:SceneId)=>void; updateRitual:(patch:Partial<Ritual>)=>void; holdCup:(value:boolean)=>void
   history:History; selectedId:string|null; heldId:string|null; scissors:boolean; turn:Quat; mode:Mode
+  trimMoving:boolean; setTrimMoving:(moving:boolean)=>void
   message:string; blocked:string|null; storageError:boolean; epoch:number; serial:number; lastCommand:Command|null
   select:(id:string)=>void; takeScissors:()=>void; parkScissors:()=>void; putDown:()=>void
   setTurn:(turn:Quat)=>void; setMode:(mode:Mode)=>void; tell:(text:string)=>void
@@ -64,12 +65,17 @@ export const useCoreStore=create<CoreStore>((set,get)=>{
       set({vaseFocus:on,selectedId:null,mode:'free',message:''})
     },
     saving:false,saveNotice:'',insertPreview:null,previewInsert:insertPreview=>set({insertPreview}),
-    ritual:null,cupHeld:false,pourPhase:'carry',offering:0,
+    ritual:null,cupHeld:false,pourPhase:'carry',offering:0,trimMoving:false,
+    setTrimMoving:trimMoving=>{
+      const s=get()
+      if(s.ritual?.stage!=='trim'||s.blocked)return
+      set({trimMoving,selectedId:null,heldId:null,scissors:false,epoch:s.epoch+1})
+    },
     openJourney:()=>{
       let original:string|null=null
       try{original=localStorage.getItem(RITUAL_KEY)}catch{/* in-memory play */}
       const saved=original?decodeRitual(original):undefined
-      set({history:saved?.history??ritualHistory(),ritual:saved?.ritual??freshRitual(),blocked:original&&!saved?original:null,message:''})
+      set({history:saved?.history??ritualHistory(),ritual:saved?.ritual??freshRitual(),blocked:original&&!saved?original:null,message:'',trimMoving:false})
       return original!==null
     },
     updateRitual:patch=>{
@@ -80,14 +86,14 @@ export const useCoreStore=create<CoreStore>((set,get)=>{
         save({present:s.history.present,past:[],future:[]});return
       }
       if(patch.stage&&['tidy','bless','return','done'].includes(patch.stage)&&!s.history.present.flowers.some(f=>f.location==='vase')){
-        set({ritual:{...s.ritual,stage:'arrange',line:0},message:'先安放一枝花，再进入祝愿。',heldId:null,scissors:false,cupHeld:false,epoch:s.epoch+1})
+        set({ritual:{...s.ritual,stage:'arrange',line:0},message:'先安放一枝花，再进入祝愿。',heldId:null,scissors:false,cupHeld:false,trimMoving:false,epoch:s.epoch+1})
         save(s.history);return
       }
-      set({...(patch.stage||patch.sceneId?{previousSeat:null}:{}),ritual:{...s.ritual,...(patch.stage?{arranging:undefined}:{}),...patch},...(patch.stage?{carriedProp:null,pourPhase:'carry',vaseFocus:false,saveNotice:'',insertPreview:null,cupHeld:false,heldId:null,selectedId:null,scissors:false,epoch:s.epoch+1,message:''}:{})})
+      set({...(patch.stage||patch.sceneId?{previousSeat:null,trimMoving:false}:{}),ritual:{...s.ritual,...(patch.stage?{arranging:undefined}:{}),...patch},...(patch.stage?{carriedProp:null,pourPhase:'carry',vaseFocus:false,saveNotice:'',insertPreview:null,cupHeld:false,heldId:null,selectedId:null,scissors:false,epoch:s.epoch+1,message:''}:{})})
       save(s.history)
     },
     newJourney:scene=>{
-      set({previousSeat:null,offering:0,saveNotice:'',turn:[0,0,0,1],mode:'yaw',carriedProp:null,pourPhase:'carry',vaseFocus:false,insertPreview:null,ritual:freshRitual(scene),blocked:null,selectedId:null,heldId:null,cupHeld:false,scissors:false,lastCommand:null,message:'',epoch:get().epoch+1})
+      set({previousSeat:null,offering:0,saveNotice:'',turn:[0,0,0,1],mode:'yaw',carriedProp:null,pourPhase:'carry',vaseFocus:false,insertPreview:null,ritual:freshRitual(scene),blocked:null,selectedId:null,heldId:null,cupHeld:false,scissors:false,trimMoving:false,lastCommand:null,message:'',epoch:get().epoch+1})
       save(ritualHistory())
     },
     holdCup:cupHeld=>set({carriedProp:null,cupHeld,pourPhase:'carry',scissors:false,...(cupHeld?{heldId:null,selectedId:null}:{})}),
@@ -104,7 +110,7 @@ export const useCoreStore=create<CoreStore>((set,get)=>{
     },
     takeScissors:()=>{
       const s=get(),trim=s.ritual?.stage==='trim'
-      if(s.blocked||(s.ritual&&!trim))return
+      if(s.blocked||s.trimMoving||(s.ritual&&!trim))return
       if(trim&&!s.heldId){s.tell('先点一枝花，拿到中央。');return}
       set({scissors:true,message:trim?'点要剪的位置，拖动可转花。':'抓住剪刀，移到剪口预览，松开剪下。'})
     },

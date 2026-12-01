@@ -293,7 +293,6 @@
 }
 
 
-/* Keep the cut toggle in the same left-hand slot throughout the third form. */
 .ritual-studio[data-stage="trim"] .step-card h1 {
   font-size: clamp(16px, 1.3vw, 18px);
   line-height: 1.4;
@@ -306,13 +305,21 @@
   gap: var(--corner-gap);
   margin-block-start: clamp(4px, calc(35dvh - 238px), 112px);
 }
-.trim-tools > .desk-trim-trigger {
-  width: 100%; height: 46px; font-size: 15px; border-radius: 8px;
-  background: #334f40; color: #fff9ec; border: 1px solid #c8ceba;
+.ritual-studio[data-stage="trim"] .ritual-step-cue.trim-workspace {
+  top: max(env(safe-area-inset-top), clamp(36px, 6dvh, 66px));
+  transform: translateX(-50%);
 }
-.trim-tools > .desk-trim-trigger:disabled { background: #e1e3d8; color: #626d60; opacity: .9; }
-.trim-tools > .desk-trim-trigger[aria-pressed="true"] { background: #f4f2e6; color: #263e30; }
-.trim-tools > .desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
+.trim-command-group { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.trim-command-group > button {
+  min-height: 44px; padding-inline: 14px; font-size: 14px;
+  border: 1px solid #d0c9b2; border-radius: 7px; pointer-events: auto;
+}
+.trim-command-group .trim-move-trigger { background: #f3e5c4; color: #263e30; }
+.trim-command-group .trim-move-trigger[aria-pressed="true"] { background: #fff1d0; border-color: #d7aa62; }
+.trim-command-group .desk-trim-trigger { background: #334f40; color: #fff9ec; }
+.trim-command-group .desk-trim-trigger[aria-pressed="true"] { background: #f4f2e6; color: #263e30; }
+.trim-command-group .desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
+.trim-command-group > button:focus-visible { outline: 2px solid #ffdf98; outline-offset: 2px; }
 .trim-tools .desk-cuttings-actions {
   flex-direction: column; align-items: stretch; gap: 4px; padding: 0;
   margin: 0; color: #263e30; background: none; text-shadow: none;
@@ -328,7 +335,14 @@
 }
 @media (max-width:680px), (max-height:480px) {
   .trim-tools { margin-block-start: 2px; }
-  .trim-tools > .desk-trim-trigger { height: 44px; font-size: 14px; }
+}
+@media (max-width:680px) {
+  .ritual-studio[data-stage="trim"] .ritual-step-cue.trim-workspace {
+    left: min(128px, 31vw); right: max(14px, env(safe-area-inset-right));
+    top: max(56px, calc(env(safe-area-inset-top) + 48px)); transform: none;
+  }
+  .trim-command-group { flex-wrap: wrap; gap: 5px; }
+  .trim-command-group > button { padding-inline: 8px; font-size: 13px; }
 }
 .specimen-groups{display:flex;flex-wrap:wrap;gap:5px}.specimen-groups button{padding:6px 11px;border:1px solid #a0ad99;border-radius:16px;color:#384a38}.specimen-groups [aria-pressed=true]{background:#375440;color:#fff}
 .seat-selection{position:absolute;inset:0;display:grid;place-items:center;background:#15291ed1;color:#fff9e9;text-align:center;padding:18px;z-index:4}

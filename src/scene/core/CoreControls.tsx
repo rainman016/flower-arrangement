@@ -383,7 +383,7 @@ export default function CoreControls({world,kit}:{world:CoreWorld;kit:Object3D})
       cast(e.clientX,e.clientY)
       const armed=trimMode()
       const current=useCoreStore.getState()
-      if(current.insertPreview||current.ritual?.stage==='arrange'&&!current.ritual.arranging)return
+      if(current.trimMoving||current.insertPreview||current.ritual?.stage==='arrange'&&!current.ritual.arranging)return
       canvas.title=''
       let hit=pick()
       if(current.vaseFocus&&(!hit?.id||!['flower','grip'].includes(hit.kind))){
@@ -403,6 +403,10 @@ export default function CoreControls({world,kit}:{world:CoreWorld;kit:Object3D})
       if(armed&&!c&&hit?.kind==='scissors')return
       if(armed&&!c&&hit?.kind==='table'){touchCut=undefined;clearPreview();invalidate();return}
       if(armed&&c)hit={kind:'flower',id:c.id,point:c.point}
+      if(current.ritual?.stage==='trim'&&!armed&&hit?.kind==='scissors'){
+        showHint(!!current.heldId)
+        return
+      }
       if(current.ritual?.stage==='arrange'&&current.ritual.arranging&&current.heldId&&e.button===0&&
           (hit?.kind==='vase'||(!hit||hit.kind==='table')&&mouthFrame(e.clientX,e.clientY,e.pointerType==='touch').near)){
         hit={kind:'mouth',id:current.heldId,point:world.vase!.localToWorld(new Vector3(0,.179,0))}
