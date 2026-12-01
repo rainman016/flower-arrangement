@@ -57,7 +57,7 @@ function cupHeight(lift:CupLift,now:number){
   return lift.to+(lift.from-lift.to)*(1-smooth(t))
 }
 export default function RitualControls({world}:{world:CoreWorld}){
-  const {camera,gl,invalidate,size}=useThree()
+  const {camera,gl,invalidate,size,scene}=useThree()
   const view=useMemo(()=>deskView(size.width,size.height),[size.width,size.height])
   const arrival=useMemo(()=>arrivalFraming(size.width,size.height,view),[size.width,size.height,view])
   const live=useRef({elapsed:0,lookX:0,lookY:0,drag:false,x:0,y:0,flowStart:0,notified:false,offer:0,lastOffset:0,scene:'',stage:''})
@@ -595,10 +595,16 @@ export default function RitualControls({world}:{world:CoreWorld}){
     }
     const move=(e:PointerEvent)=>{
       const s=state(),g=active.current,held=carrying.current
-      cast(e)
       if(t.drag&&s.ritual?.stage==='arrival'){
-        t.lookX-=(e.clientX-t.x)*.005;t.lookY=Math.max(-.9,Math.min(.9,t.lookY+(e.clientY-t.y)*.004));t.x=e.clientX;t.y=e.clientY;intercept(e);invalidate();return
+        const dx=e.clientX-t.x,dy=e.clientY-t.y
+        if(dx||dy){
+          scene.userData.lastOrbitInput=performance.now()
+          t.lookX-=dx*.005;t.lookY=Math.max(-.9,Math.min(.9,t.lookY+dy*.004));t.x=e.clientX;t.y=e.clientY
+          invalidate()
+        }
+        intercept(e);return
       }
+      cast(e)
       if(!g&&held){
         if(s.pourPhase!=='carry'){intercept(e);return}
         if(held.id==='cup'&&returningToDesk&&deskHit(ray.ray)){
@@ -682,7 +688,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
     window.addEventListener('blur',suspend);document.addEventListener('visibilitychange',visibility)
     const unsub=useCoreStore.subscribe((s,prev)=>{if(s.epoch!==prev.epoch||s.ritual?.stage!==prev.ritual?.stage){lift.current=null;carrying.current=null;endPress();restore()}invalidate()})
     return()=>{window.removeEventListener('pointermove',outsideCanvas,true);footprint?.removeFromParent();previewMaterial.dispose();canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',menu);unsub();world.pickFlower=undefined;world.abortRitual=undefined;world.pourAction=undefined;world.takeCup=undefined;canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move,true);canvas.removeEventListener('pointerup',upEvent,true);canvas.removeEventListener('pointercancel',abort,true);canvas.removeEventListener('lostpointercapture',lost,true);window.removeEventListener('blur',suspend);document.removeEventListener('visibilitychange',visibility)}
-  },[world,gl,camera,invalidate])
+  },[world,gl,camera,invalidate,scene])
   return null
 }
 

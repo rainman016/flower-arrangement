@@ -104,11 +104,15 @@ export function SceneWarmup({identity,cacheKey,texturesReady,textureUploads,onRe
       if(lowWoodlandQuality){
         const size=get().size,deviceRatio=window.devicePixelRatio,ceiling=startingPixelRatio(size.width,size.height,deviceRatio),key=cacheKey?cacheKey+':'+(qualityChoice??'auto'):undefined
         const cached=readRenderBudget(key,size.width,size.height,deviceRatio,ceiling)
-        const gpuMs=cached?.gpuMs??await calibrateScene(gl,scene,camera,()=>cancelled)
+        const {gpuMs,timedOut}=cached?{gpuMs:cached.gpuMs,timedOut:false}:await calibrateScene(gl,scene,camera,()=>cancelled)
         timing.measured=performance.now()-started
         if(!cancelled){
-          const initial=gl.getPixelRatio(),chosen=cached?.dpr??(gpuMs?Math.min(ceiling,Math.max(.58,initial*Math.sqrt(19/gpuMs))):ceiling)
-          scene.userData.runtimeCalibration={gpuMs,cached:Boolean(cached),initialDpr:initial,maxDpr:ceiling,chosenDpr:chosen,pixels:size.width*size.height*chosen*chosen}
+          const initial=gl.getPixelRatio()
+          // A supported timer that couldn't finish is a load signal. Leave
+          // headroom instead of starting the first drag at the unmeasured ceiling.
+          const fallback=timedOut?Math.min(ceiling,.72):ceiling
+          const chosen=cached?.dpr??(gpuMs?Math.min(ceiling,Math.max(.58,initial*Math.sqrt(19/gpuMs))):fallback)
+          scene.userData.runtimeCalibration={gpuMs,timedOut,cached:Boolean(cached),initialDpr:initial,maxDpr:ceiling,chosenDpr:chosen,pixels:size.width*size.height*chosen*chosen}
           if(gpuMs&&!cached)saveRenderBudget(key,{width:size.width,height:size.height,deviceRatio,dpr:chosen,gpuMs})
           setDpr(chosen);notifyResolution(chosen)
           await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))

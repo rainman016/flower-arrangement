@@ -10,6 +10,7 @@ export function capture(){
   selectWoodlandDistance(nature,true,a.read().ritual.sceneId==='bamboo')
   scene.background=null;gl.setClearColor(0,0)
   const pixels=512,grid=76,near=.12,far=100
+  const bamboo=a.read().ritual.sceneId==='bamboo'
   gl.setPixelRatio(1);gl.setSize(pixels,pixels,false)
   const camera=a.camera.clone();camera.position.set(0,1.47212016,1.14147949);camera.fov=90;camera.aspect=1;camera.near=near;camera.far=far;camera.updateProjectionMatrix()
   const small=new WebGLRenderTarget(grid+1,grid+1,{minFilter:NearestFilter,magFilter:NearestFilter})
@@ -52,7 +53,11 @@ export function capture(){
     vertexShader:'varying vec2 texel;void main(){texel=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:`uniform sampler2D sourceDepth;varying vec2 texel;void main(){
       float depth=texture2D(sourceDepth,texel).r;
-      float cm=depth>=1.?0.:floor(.5+100.*${near}*${far}./(${far}.-depth*(${far}.-${near})));
+      float distance=100.*${near}*${far}./(${far}.-depth*(${far}.-${near}));
+      // Side scenery already lies beyond the live mesh. Rounding by at most
+      // two centimetres cuts depth entropy without resampling its silhouettes.
+      float stepCm=${bamboo?'distance>1000.?4.:1.':'1.'};
+      float cm=depth>=1.?0.:stepCm*floor(.5+distance/stepCm);
       gl_FragColor=vec4(mod(cm,256.)/255.,floor(cm/256.)/255.,0.,1.);
     }`})
   const depthScene=new Scene(),quad=new Mesh(new PlaneGeometry(2,2),readDepth)
@@ -61,15 +66,17 @@ export function capture(){
   for(const f of faces){
     const forward=f[2]===-1
     const bambooFront=forward&&a.read().ritual.sceneId==='bamboo'
-    const bamboo=a.read().ritual.sceneId==='bamboo'
-    const colourSize=bambooFront?2048:bamboo?(f[1]===-1?512:f[1]===1?768:1280):forward?960:pixels
+    // The rear view does not need the frontal path’s fine silhouettes. Retain
+    // matched colour/depth sampling in each face, including the two side views.
+    const colourSize=bambooFront?2048:bamboo?(f[1]===-1?512:f[1]===1?768:f[2]===1?896:1152):forward?960:pixels
+    const colourQuality=bamboo?(bambooFront?.83:.75):.87
     // Matching pixel centres are essential: a coarser nearest-depth image
     // punched square sky holes through the separately filtered leaf silhouettes.
     const depthSize=colourSize
     gl.setSize(colourSize,colourSize,false);target.setSize(depthSize,depthSize)
     camera.up.set(f[3],f[4],f[5]);camera.lookAt(new Vector3(f[0],f[1],f[2]).add(camera.position));camera.updateMatrixWorld()
     gl.setRenderTarget(null);gl.render(scene,camera)
-    const color=gl.domElement.toDataURL('image/webp',.87).split(',')[1]
+    const color=gl.domElement.toDataURL('image/webp',colourQuality).split(',')[1]
     gl.setRenderTarget(target);gl.render(scene,camera)
     gl.setRenderTarget(null);gl.setSize(depthSize,depthSize,false);gl.render(depthScene,ortho)
     const occlusion=gl.domElement.toDataURL('image/png').split(',')[1]

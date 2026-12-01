@@ -33,6 +33,7 @@ export function FrameRendering({children}:{children:ReactNode}){
   const render=gl.render,draw=gl.renderBufferDirect,size=new Vector2(),rootScene=scene
   let water:Mesh|undefined,creekDepth:ReturnType<typeof creekDepthPass>|undefined
   let phase:'idle'|'opaque'|'overlay'='idle',view:Parameters<typeof gl.render>[1]|undefined
+  let hasOverlay=false,hasTransmission=false
   const workbench=new WeakMap<Object3D,boolean>()
   const outdoors=new WeakMap<Object3D,boolean>()
   const onWorkbench=(object:Object3D)=>{
@@ -86,8 +87,14 @@ export function FrameRendering({children}:{children:ReactNode}){
    }
    if(phase!=='idle'&&camera===view&&gl.getRenderTarget()===frame.colour){
     if(rootScene.userData.frameNatureCached&&inNature(object))return
-    const overlay=object!==water&&(material.transparent||material.userData.frameTransmission===true)
-    if((phase==='opaque'&&overlay)||(phase==='overlay'&&!overlay))return
+    const transmission=material.userData.frameTransmission===true
+    const overlay=object!==water&&(material.transparent||transmission)
+    if(phase==='opaque'&&overlay){
+     hasOverlay=true
+     hasTransmission||=transmission
+     return
+    }
+    if(phase==='overlay'&&!overlay)return
    }
    const linear=gl.getRenderTarget()===frame.colour||Boolean(rootScene.userData.frameLinearTarget&&gl.getRenderTarget()===rootScene.userData.frameLinearTarget)
    if(linear)prepareDisplay(material)
@@ -105,6 +112,7 @@ export function FrameRendering({children}:{children:ReactNode}){
    const clear=gl.autoClear,shadow=gl.shadowMap.autoUpdate,reset=gl.info.autoReset
    if(reset)gl.info.reset();gl.info.autoReset=false
    view=camera
+   hasOverlay=false;hasTransmission=false
    try{
     phase='opaque';gl.setRenderTarget(frame.colour);gl.autoClear=true
     if(!water){const found=scene.getObjectByName('creek_surface');if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}}
@@ -113,10 +121,14 @@ export function FrameRendering({children}:{children:ReactNode}){
      gl.shadowMap.autoUpdate=shadow;gl.autoClear=false
     }
     render.call(this,scene,camera)
-    // The resolved HDR colour is copied on the GPU; no CPU readback or stale view.
-    gl.copyTextureToTexture(frame.colour.texture,frame.transmitted.texture)
-    phase='overlay';gl.setRenderTarget(frame.colour);gl.autoClear=false;gl.shadowMap.autoUpdate=false
-    render.call(this,scene,camera)
+    // A view without glass needs no transmission mip chain. If every overlay
+    // is outside this frustum, the resolved opaque image is already complete.
+    if(hasTransmission)gl.copyTextureToTexture(frame.colour.texture,frame.transmitted.texture)
+    if(hasOverlay){
+     // copyTextureToTexture unbinds the read and draw framebuffers.
+     phase='overlay';gl.setRenderTarget(frame.colour);gl.autoClear=false;gl.shadowMap.autoUpdate=false
+     render.call(this,scene,camera)
+    }
     phase='idle';gl.setRenderTarget(null);gl.autoClear=true
     render.call(this,frame.output,frame.camera)
    }finally{phase='idle';view=undefined;gl.autoClear=clear;gl.shadowMap.autoUpdate=shadow;gl.info.autoReset=reset;gl.setRenderTarget(null)}

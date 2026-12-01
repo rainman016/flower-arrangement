@@ -93,10 +93,14 @@ export function keepBambooPlant(kind:string,matrix:Matrix4){
 
 // A low, continuous 3D forest floor extends behind the finite imported patch.
 // Trees beyond it are new instances of the existing authored bamboo prototypes.
+export function bambooOuterGroundHeight(ground:HeightAt,x:number,z:number){
+  return ground(x,z)+Math.max(0,Math.hypot(x,z)-26)*.016-.11
+}
+
 export function bambooOuterGround(root:Object3D,ground:HeightAt,floor:Texture){
   const positions:number[]=[],uv:number[]=[],colours:number[]=[],indices:number[]=[]
   const rings=13,sides=128,tone=new Color(),earth=new Color('#4c5840'),humus=new Color('#343d2f')
-  const land=(x:number,z:number)=>ground(x,z)+Math.max(0,Math.hypot(x,z)-26)*.016-.11
+  const land=(x:number,z:number)=>bambooOuterGroundHeight(ground,x,z)
   for(let row=0;row<rings;row++)for(let col=0;col<sides;col++){
     const radius=25+row*2.1,angle=col/sides*Math.PI*2,x=radius*Math.sin(angle),z=-radius*Math.cos(angle)
     positions.push(x,land(x,z),z);uv.push(x*.85,z*.85)

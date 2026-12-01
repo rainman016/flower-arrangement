@@ -2,6 +2,7 @@ import {BufferGeometry,Color,DoubleSide,Float32BufferAttribute,Mesh,MeshStandard
 import type {HeightAt} from './terrain-height'
 import {bambooPathCenter} from './BambooDepth'
 import {bambooBacklitLeaves} from './BambooBacklitLeaves'
+import {bambooVistaClearing} from './BambooVista'
 
 type Batch={p:number[];c:number[];uv:number[];bend:number[];phase:number[];ix:number[]}
 const batch=():Batch=>({p:[],c:[],uv:[],bend:[],phase:[],ix:[]})
@@ -93,6 +94,44 @@ export function bambooCanopy(root:Object3D,ground:HeightAt){
     p.set(p.x/count,localHeight,p.z/count).applyMatrix4(stem.matrixWorld)
     return p
   }
+  function distantSpray(anchor:Vector3,heading:number,reach:number,phase:number){
+    const out=foliage[1],axis=new Vector3(Math.cos(heading),0,Math.sin(heading))
+    const cross=new Vector3(-axis.z,0,axis.x),p=new Vector3()
+    const tip=anchor.clone().addScaledVector(axis,reach);tip.y-=.24
+    const start=twigs.p.length/3
+    tone.setRGB(.075,.105,.036)
+    vertex(twigs,anchor,tone,0,0,0,phase)
+    vertex(twigs,p.copy(anchor).addScaledVector(cross,.014),tone,1,0,0,phase)
+    vertex(twigs,tip,tone,.5,1,.08,phase)
+    twigs.ix.push(start,start+1,start+2)
+    for(let twig=0;twig<7;twig++){
+      const t=(twig+1)/8,sign=twig%2?1:-1
+      const fork=anchor.clone().lerp(tip,t)
+      const spread=(.38+.47*Math.sin(t*Math.PI))*reach
+      const end=fork.clone().addScaledVector(cross,sign*spread).addScaledVector(axis,.23)
+      end.y-=.12
+      for(let j=0;j<7;j++){
+        const base=fork.clone().lerp(end,(j+.3)/7)
+        const bearing=heading+sign*(.48+random()*.68)+(j%2?.27:-.27)
+        const length=.20+random()*.13
+        const direction=new Vector3(Math.cos(bearing),-.31,Math.sin(bearing))
+        const side=new Vector3(-direction.z,.24,direction.x)
+        const index=out.p.length/3
+        tone.set(palette[Math.floor(random()*palette.length)])
+        vertex(out,base,tone,.5,0,.045*t,phase)
+        const mid=base.clone().addScaledVector(direction,length*.42)
+        vertex(out,p.copy(mid).addScaledVector(side,length*.10),tone,0,.42,.062*t,phase)
+        tone.multiplyScalar(1.11)
+        vertex(out,p.copy(mid).addScaledVector(up,length*.025),tone,.5,.42,.062*t,phase)
+        tone.multiplyScalar(.82)
+        vertex(out,p.copy(mid).addScaledVector(side,-length*.10),tone,1,.42,.062*t,phase)
+        vertex(out,p.copy(base).addScaledVector(direction,length),tone,.5,1,.075*t,phase)
+        out.ix.push(index,index+1,index+2,index,index+2,index+3,
+          index+1,index+4,index+2,index+2,index+4,index+3);leafCount++
+      }
+    }
+    branches++
+  }
   // Close sprays are large enough to resolve individual blades at the upper rim.
   for(const [x,z] of [[-3,-3.9],[3.3,-4.5],[-3.2,-6.1],[3.8,-6.6],[-4.8,-5.4],[4.9,-5.8]]){
     for(let i=0;i<2;i++){
@@ -124,6 +163,45 @@ export function bambooCanopy(root:Object3D,ground:HeightAt){
       const phase=random()*6.28,a=base.clone().add(new Vector3((random()-.5)*.18,height*(.82+.35*random()),(random()-.5)*.18))
       tube(base,base.clone().lerp(a,.45),a,.0056,.025,phase)
       fan(a,phase,reach*(.76+.30*random()),2,phase,true)
+    }
+  }
+  // Branches at seated eye height bridge the diagonal transition to the side
+  // forest. Different radii and heights keep open windows between the sprays.
+  for(const side of [-1,1]){
+    // Sprays grow out from the inner side grove and cross above the player’s
+    // sightline. The lower branches screen the open slope behind the culms.
+    for(const [i,[x,z]] of [[4.35,-4.42],[5.04,-2.94],[5.22,-.9],[5.32,1.43],[4.76,2.91],[3.42,4.48]].entries()){
+      if(bambooVistaClearing(x*side,z)>.54)continue
+      for(let level=0;level<3;level++){
+        const branch=attached(x*side,z,1.58+level*.99+random()*.48)
+        const azimuth=Math.atan2(z<0?.6:-.52,-side)+(random()-.5)*1.08
+        const short=level===0
+        distantSpray(branch,azimuth,(short?1.42:2.12)+random()*.65,i*.55+level*.92)
+        if(level===1)distantSpray(branch,azimuth+side*.93,1.7+random()*.54,i*.44)
+      }
+    }
+    for(const [row,radius] of [6.7,10.2,14.4,20.2].entries()){
+      const count=row<3?14:10
+      for(let i=0;i<count;i++){
+        const angle=.59+(i/(count-1))**1.35*2.15+(random()-.5)*.16
+        const distance=radius+(random()-.5)*1.8
+        const x=side*Math.sin(angle)*distance,z=-Math.cos(angle)*distance
+        if(bambooVistaClearing(x,z)>.54)continue
+        const phase=random()*Math.PI*2
+        const branch=attached(x,z,.86+random()*2.65)
+        const fanHeading=Math.atan2(side*Math.sin(angle),Math.cos(angle))+(random()-.5)*1.5
+        distantSpray(branch,fanHeading,1.46+random()*1.07,phase)
+        if(row>1&&i%2)continue
+        const base=new Vector3(x,ground(x,z)-.025,z)
+        const top=base.clone().add(new Vector3(.08,.56+random()*.74,-.13))
+        const index=twigs.p.length/3
+        tone.setRGB(.075,.105,.036)
+        vertex(twigs,base,tone,0,0,0,phase)
+        vertex(twigs,base.clone().add(new Vector3(.013,0,0)),tone,1,0,0,phase)
+        vertex(twigs,top,tone,.5,1,.025,phase)
+        twigs.ix.push(index,index+1,index+2)
+        distantSpray(top,phase+1.7,1.05+random()*.58,phase)
+      }
     }
   }
   for(const [i,data] of [...foliage,twigs].entries()){
