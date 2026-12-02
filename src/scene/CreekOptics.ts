@@ -1,5 +1,14 @@
-import {Box3,Color,DepthTexture,HalfFloatType,LinearFilter,Mesh,NoToneMapping,OrthographicCamera,Plane,ShaderMaterial,UnsignedIntType,Vector2,Vector3,Vector4,WebGLRenderTarget,type Object3D,type Scene,type WebGLRenderer} from 'three'
+import {Box3,Color,DepthTexture,HalfFloatType,LinearFilter,Mesh,NoToneMapping,OrthographicCamera,Plane,ShaderMaterial,UnsignedIntType,Vector2,Vector3,Vector4,WebGLRenderTarget,type Matrix4,type Object3D,type Scene,type WebGLRenderer} from 'three'
 import {lowWoodlandQuality} from './render-quality.ts'
+
+/** Test the current corner rays against the wider capture, leaving room for ripples. */
+export function coversCreekMirrorView(clipToCapture:Matrix4,corner:Vector4){
+  for(const x of [-1,1])for(const y of [-1,1]){
+    corner.set(x,y,0,1).applyMatrix4(clipToCapture)
+    if(corner.w<=0||Math.max(Math.abs(corner.x),Math.abs(corner.y))>corner.w*.90)return false
+  }
+  return true
+}
 
 // Captured depth was originally projected with only the Z row of a symmetric
 // perspective matrix. Reflector adds X/Y terms to that row for its oblique clip

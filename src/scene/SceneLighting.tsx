@@ -29,12 +29,13 @@ export default function SceneLighting({sceneId,light,sky:preparedSky}:{sceneId:S
     const now=performance.now(),shadow=sun.current.shadow
     // The sun and its shadow frustum are fixed in world space. Keep the last
     // complete shadow during head turns and resume wind updates at rest.
-    if(shadow.map&&now-(scene.userData.lastOrbitInput??-Infinity)<160){
+    if(shadow.map&&(scene.userData.orbitDragging||now-(scene.userData.lastOrbitInput??-Infinity)<160)){
       shadow.needsUpdate=false
       return
     }
     if(now-lastShadow.current>=120){
       shadow.needsUpdate=true
+      scene.userData.outdoorShadowScheduledAt=now
       lastShadow.current=now
     }
   })

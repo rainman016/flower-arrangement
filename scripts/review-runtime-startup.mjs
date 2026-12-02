@@ -6,7 +6,7 @@ import {chromium} from '@playwright/test'
 import {gzipSync} from 'node:zlib'
 const label=process.argv[2]||'candidate',sceneId=process.argv[3]||'bamboo',out=resolve(process.env.FLOWER_DELIVERY||'../runtime-qa',label)
 await mkdir(out,{recursive:true})
-const root=resolve('dist'),types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'}
+const root=resolve(process.env.FLOWER_WEB_DIST||'dist'),types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'}
 const server=createServer(async(req,res)=>{
  try{
   const p=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403);res.end();return}

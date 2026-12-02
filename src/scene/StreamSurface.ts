@@ -1,9 +1,9 @@
-import { Box3, Color, PerspectiveCamera, Quaternion, HalfFloatType, WebGLRenderTarget, Float32BufferAttribute, Matrix4, Mesh, NoToneMapping, ShaderMaterial, UniformsLib, Vector3, Vector4, type Camera, type Object3D, type Texture } from 'three'
+import { Box3, Color, PerspectiveCamera, HalfFloatType, WebGLRenderTarget, Float32BufferAttribute, Matrix4, Mesh, NoToneMapping, ShaderMaterial, UniformsLib, Vector3, Vector4, type Camera, type Object3D, type Texture } from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import {canopyProjection,forestSun} from './CanopyLight.ts'
 import {lowWoodlandQuality} from './render-quality.ts'
 import type {HeightAt} from './terrain-height'
-import {correctCreekMirrorDepth,creekBedCapture} from './CreekOptics.ts'
+import {correctCreekMirrorDepth,coversCreekMirrorView,creekBedCapture} from './CreekOptics.ts'
 import {extendCreekFarWater} from './CreekFarShore.ts'
 import {creekShoreDepth} from './CreekShoreDepth.ts'
 
@@ -318,37 +318,45 @@ export function streamSurface(source:Mesh,level:number,eye:Camera,time:{value:nu
     if(previousMirror)renderer.initRenderTarget(previousMirror)
     if(bedCapture)renderer.initRenderTarget(bedCapture.target)
   }
-  const mirrorStats={renders:0,reused:0,viewUpdates:0,blends:0}
+  const mirrorStats={renders:0,reused:0,viewUpdates:0,blends:0,deferred:0}
   water.userData.creekMirrorCache=mirrorStats
   const dispose=water.dispose.bind(water)
   water.dispose=()=>{previousMirror?.dispose();bedCapture?.dispose();shoreDepth?.texture.dispose();dispose()}
   const render=water.onBeforeRender.bind(water),view=new Matrix4(),projection=new Matrix4()
-  const mirrorEye=cachedMirror&&eye instanceof PerspectiveCamera?eye.clone():null,rotation=new Quaternion(),savedRotation=new Quaternion()
+  const mirrorEye=cachedMirror&&eye instanceof PerspectiveCamera?eye.clone():null
+  const capturePoseInverse=new Matrix4(),clipToCapture=new Matrix4(),corner=new Vector4()
   let last=-1,lastPass=-Infinity,blending=false
   water.onBeforeRender=(...args)=>{
     const camera=args[2]
     if(camera!==eye)return
     const viewChanged=!view.equals(camera.matrixWorld),projectionChanged=!projection.equals(camera.projectionMatrix)
-    rotation.setFromRotationMatrix(camera.matrixWorld)
     const translated=[12,13,14].some(i=>view.elements[i]!==camera.matrixWorld.elements[i])
     // Planar reflection rays depend on the eye position, not the head direction.
-    // A wider real capture stays valid during small rotations, without reprojection
-    // lag or a locked view. Leave angular margin for the wave-normal offsets.
-    const moved=projectionChanged||(mirrorEye?translated||rotation.angleTo(savedRotation)>.16:viewChanged)
+    let moved=projectionChanged||(mirrorEye?translated:viewChanged)
+    if(mirrorEye&&!moved&&viewChanged){
+      clipToCapture.multiplyMatrices(capturePoseInverse,camera.matrixWorld)
+        .multiply(camera.projectionMatrixInverse).premultiply(mirrorEye.projectionMatrix)
+      moved=!coversCreekMirrorView(clipToCapture,corner)
+    }
     const bedUpdated=bedCapture?.capture(args[0],args[1])??false
     if(blending)material.uniforms.creekMirrorMix.value=Math.min(1,Math.max(0,(time.value-last)/.46))
     // The viewpoint is unchanged while carrying an object. Blend real forest
     // captures; wave normals/refraction still run every frame. Moving the eye or
     // projection immediately replaces the capture and disables temporal blending.
-    if(!moved&&!bedUpdated&&time.value-last<(cachedMirror?1.15:.14)){mirrorStats.reused++;return}
     const now=performance.now()
-    if(!moved&&!bedUpdated&&lowWoodlandQuality&&time.value!==last&&now-lastPass<65)return
+    if(!moved&&!bedUpdated){
+      const age=time.value-last
+      if(age<(cachedMirror?1.15:.14)){mirrorStats.reused++;return}
+      const shadowScheduled=now-(args[1].userData.outdoorShadowScheduledAt??-Infinity)<24
+      if(cachedMirror&&shadowScheduled&&age<1.48){mirrorStats.deferred++;return}
+      if(lowWoodlandQuality&&time.value!==last&&now-lastPass<65)return
+    }
     if(previousMirror&&mirrorStats.renders===0)args[0].initRenderTarget(previousMirror)
     blending=Boolean(previousMirror&&!viewChanged&&!projectionChanged&&!bedUpdated&&last>=0&&time.value-last<2.)
     if(blending&&previousMirror){args[0].copyTextureToTexture(mirrorTarget.texture,previousMirror.texture);mirrorStats.blends++}
     material.uniforms.creekMirrorMix.value=blending?0:1
     mirrorStats.renders++;if(moved)mirrorStats.viewUpdates++
-    lastPass=now;last=time.value;view.copy(camera.matrixWorld);projection.copy(camera.projectionMatrix);savedRotation.copy(rotation)
+    lastPass=now;last=time.value;view.copy(camera.matrixWorld);projection.copy(camera.projectionMatrix);capturePoseInverse.copy(view).invert()
     if(bedCapture)correctCreekMirrorDepth(args[1])
     const outsideOnly=lowWoodlandQuality?args[1].getObjectByName('workbench_and_tools'):undefined
     const shown=outsideOnly?.visible

@@ -127,7 +127,11 @@ export function FrameRendering({children}:{children:ReactNode}){
     if(hasOverlay){
      // copyTextureToTexture unbinds the read and draw framebuffers.
      phase='overlay';gl.setRenderTarget(frame.colour);gl.autoClear=false;gl.shadowMap.autoUpdate=false
-     render.call(this,scene,camera)
+     // The opaque pass already drew the water. Hiding it here also skips its
+     // reflection callback, which runs before the draw filter.
+     const waterVisible=water?.visible
+     if(water)water.visible=false
+     try{render.call(this,scene,camera)}finally{if(water&&waterVisible!==undefined)water.visible=waterVisible}
     }
     phase='idle';gl.setRenderTarget(null);gl.autoClear=true
     render.call(this,frame.output,frame.camera)

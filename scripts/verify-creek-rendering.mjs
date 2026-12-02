@@ -20,7 +20,7 @@ try{
   renderer.render(scene,camera);images.withoutDepth=shot();renderer.renderBufferDirect=draw
   const beforeRotation=water.userData.creekMirrorCache.renders;camera.rotateY(.07);camera.updateMatrixWorld();renderer.render(scene,camera);images.cachedRotation=shot();const smallRotation=water.userData.creekMirrorCache.renders
   camera.position.x+=1e-8;camera.updateMatrixWorld();renderer.render(scene,camera);images.freshRotation=shot();const translation=water.userData.creekMirrorCache.renders
-  camera.rotateY(.20);camera.updateMatrixWorld();renderer.render(scene,camera);const largeRotation=water.userData.creekMirrorCache.renders
+  camera.rotateY(.28);camera.updateMatrixWorld();renderer.render(scene,camera);const largeRotation=water.userData.creekMirrorCache.renders
   camera.aspect*=.9;camera.updateProjectionMatrix();renderer.render(scene,camera);const projection=water.userData.creekMirrorCache.renders
   camera.position.copy(p);camera.quaternion.copy(q);camera.updateMatrixWorld()
   env.visible=false;renderer.render(scene,camera);images.hiddenDepth=shot()

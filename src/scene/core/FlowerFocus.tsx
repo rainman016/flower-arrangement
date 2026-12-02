@@ -17,12 +17,12 @@ function createFocusView(gl:WebGLRenderer){
   // Outdoors is behind the entire desk. Reuse just that colour pass during an insertion
   // gesture; the desk, glass, vase and every stem still share the live depth buffer.
   let garden=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2}),nextGarden=garden.clone()
-  let gardenPart=0,gardenTime=0,gardenRest=false
+  let gardenPart=0,gardenTime=0,gardenRest=false,lateDeskFrames=0,pauseGardenUntil=-Infinity
   const gardenCamera=new Matrix4(),gardenProjection=new Matrix4()
   let bench:Object3D|undefined,nature:Object3D|undefined,lastGarden=-Infinity
   let creekDepth:ReturnType<typeof creekDepthPass>|undefined
   let creekWater:Mesh|undefined
-  const gardenStats={renders:0,reused:0,viewUpdates:0,batches:0}
+  const gardenStats={renders:0,reused:0,viewUpdates:0,batches:0,deferred:0}
   const deskDepth=new Scene(),deskDepthMaterial=new MeshDepthMaterial({colorWrite:false,side:DoubleSide}),deskDepthMeshes=new Map<Mesh,Mesh>()
   // Leave the visible antialiased silhouette uncovered. Resolving a partially
   // covered depth edge twice would otherwise darken a thin outer border.
@@ -70,11 +70,12 @@ function createFocusView(gl:WebGLRenderer){
     for(const [object,mask] of savedLayers)object.layers.mask=mask
     savedLayers.clear();key='';subjectKey='';active=false
   }
-  function draw(scene:Scene,camera:Camera,world:CoreWorld,width:number,height:number){
+  function draw(scene:Scene,camera:Camera,world:CoreWorld,width:number,height:number,delta:number){
     const state=useCoreStore.getState(),id=state.heldId,stage=state.ritual?.stage
     const pour=stage==='prepare'&&state.pourPhase!=='carry'
     const subject=(state.vaseFocus||pour)?world.vase:id?world.flowers.get(id):undefined
-    if(scene.userData.frameTransmission&&!state.vaseFocus&&!pour&&(stage==='prepare'||stage==='arrange'&&state.ritual?.arranging)&&world.active&&['carry','prop','move','pose','rotate'].includes(world.active.kind)){
+    const deskStage=stage==='prepare'||stage==='trim'&&state.trimMoving||stage==='arrange'&&state.ritual?.arranging
+    if(scene.userData.frameTransmission&&!state.vaseFocus&&!pour&&deskStage&&world.active&&['carry','prop','move','pose','rotate'].includes(world.active.kind)){
       if(active)restore()
       if(!bench?.parent)bench=scene.getObjectByName('workbench_and_tools')
       if(!nature?.parent)nature=scene.getObjectByName('three_dimensional_nature')??scene.getObjectByName('nature_environment')
@@ -86,9 +87,18 @@ function createFocusView(gl:WebGLRenderer){
         const showBench=bench.visible,showNature=nature.visible
         if(!creekWater){const water=scene.getObjectByName('creek_surface');if(water instanceof Mesh){creekWater=water;creekDepth=creekDepthPass(water)}}
         const showWater=creekWater?.visible
+        const carryingFlowerByCreek=stage==='trim'&&creekWater!==undefined
         try{
           const viewChanged=garden.width!==w||garden.height!==h||!gardenCamera.equals(camera.matrixWorld)||!gardenProjection.equals(camera.projectionMatrix)
-          const refresh=viewChanged||gardenPart!==0||now-lastGarden>=50&&!gardenRest
+          if(carryingFlowerByCreek){
+            lateDeskFrames=delta>.065?Math.min(6,lateDeskFrames+2):Math.max(0,lateDeskFrames-1)
+            if(lateDeskFrames>=4)pauseGardenUntil=now+360
+          }
+          // An unchanged eye can keep the last complete backdrop through GPU
+          // stalls while the hand, landing marker and contact light stay live.
+          const defer=carryingFlowerByCreek&&!viewChanged&&now<pauseGardenUntil
+          if(defer){gardenPart=0;gardenStats.deferred++}
+          const refresh=viewChanged||!defer&&(gardenPart!==0||now-lastGarden>=50&&!gardenRest)
           if(refresh){
             // A changed viewpoint is drawn completely now. At a fixed eye,
             // alternate opaque ground and foliage/water work across two frames.
@@ -129,7 +139,7 @@ function createFocusView(gl:WebGLRenderer){
           // colour. Update the sun on a light frame, separate from the outdoor
           // colour refresh; desk/contact shadows still follow every movement.
           const suns:{light:DirectionalLight;needs:boolean}[]=[]
-          if(refresh)scene.traverse(light=>{if(light instanceof DirectionalLight){suns.push({light,needs:light.shadow.needsUpdate});light.shadow.needsUpdate=false}})
+          if(refresh||defer)scene.traverse(light=>{if(light instanceof DirectionalLight){suns.push({light,needs:light.shadow.needsUpdate});light.shadow.needsUpdate=false}})
           try{gl.setRenderTarget(oldTarget);gl.render(scene,camera)}finally{for(const {light,needs}of suns)if(light.shadow)light.shadow.needsUpdate=needs}
         }finally{
           bench.visible=showBench;nature.visible=showNature;scene.background=background
@@ -141,7 +151,7 @@ function createFocusView(gl:WebGLRenderer){
         }
         return
       }
-    }else {lastGarden=-Infinity;gardenPart=0;gardenRest=false}
+    }else {lastGarden=-Infinity;gardenPart=0;gardenRest=false;lateDeskFrames=0;pauseGardenUntil=-Infinity}
     if(!subject||(!state.vaseFocus&&!pour&&stage!=='trim'&&stage!=='observe')){
       if(active)restore()
       gl.render(scene,camera);return
@@ -201,6 +211,6 @@ function createFocusView(gl:WebGLRenderer){
 export function FlowerFocus({world}:{world:CoreWorld}){
   const gl=useThree(s=>s.gl),view=useMemo(()=>createFocusView(gl),[gl])
   useEffect(()=>()=>view.dispose(),[view])
-  useFrame(({scene,camera,size})=>view.draw(scene,camera,world,size.width,size.height),1)
+  useFrame(({scene,camera,size},delta)=>view.draw(scene,camera,world,size.width,size.height,delta),1)
   return null
 }
