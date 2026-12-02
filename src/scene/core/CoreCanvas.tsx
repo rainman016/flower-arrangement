@@ -332,7 +332,9 @@ function Contents({assets,onReady,onWorld,onExport,contextRef}:CanvasProps) {
       const failed=()=>useCoreStore.setState({saving:false,saveNotice:'图片生成失败，可以再次点「保存作品」重试。'})
       const capture=()=>{
         const previewRatio=gl.getPixelRatio()
+        const frameRatio=scene.userData.framePixelRatio
         try{
+          delete scene.userData.framePixelRatio
           gl.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5))
           gl.render(scene,camera)
           let output=gl.domElement
@@ -363,6 +365,7 @@ function Contents({assets,onReady,onWorld,onExport,contextRef}:CanvasProps) {
             }catch{failed()}
           },'image/png')
         }catch{failed()}finally{
+          if(frameRatio!==undefined)scene.userData.framePixelRatio=frameRatio
           gl.setPixelRatio(previewRatio)
         }
       }

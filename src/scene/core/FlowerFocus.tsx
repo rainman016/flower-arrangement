@@ -7,18 +7,23 @@ import {
 import {useCoreStore} from '../../state/core-store'
 import type {CoreWorld} from './CoreCanvas'
 import {creekDepthPass} from '../CreekDepthPass'
+import {startingPixelRatio} from '../render-quality'
 
 const focusLayer=11
+const gardenQuietMs=180
+const deskGestures=new Set(['carry','prop','move','pose','rotate'])
 
 // The table exposure is cached in linear light. Cutting and falling leaves stay live.
-function createFocusView(gl:WebGLRenderer){
+function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
   const target=new WebGLRenderTarget(1,1,{type:gl.extensions.has('EXT_color_buffer_float')?HalfFloatType:UnsignedByteType})
   target.texture.generateMipmaps=true;target.texture.minFilter=LinearMipmapLinearFilter
   // Outdoors is behind the entire desk. Reuse just that colour pass during an insertion
   // gesture; the desk, glass, vase and every stem still share the live depth buffer.
   let garden=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2}),nextGarden=garden.clone()
-  let gardenPart=0,gardenTime=0,gardenRest=false,lateDeskFrames=0,pauseGardenUntil=-Infinity
+  let gardenPart=0,gardenTime=0
   const gardenCamera=new Matrix4(),gardenProjection=new Matrix4()
+  let gardenWidth=0,gardenHeight=0,gardenReady=false,lastDeskChange=-Infinity
+  let gardenWake:ReturnType<typeof setTimeout>|undefined
   let bench:Object3D|undefined,nature:Object3D|undefined,lastGarden=-Infinity
   let creekDepth:ReturnType<typeof creekDepthPass>|undefined
   let creekWater:Mesh|undefined
@@ -70,88 +75,126 @@ function createFocusView(gl:WebGLRenderer){
     for(const [object,mask] of savedLayers)object.layers.mask=mask
     savedLayers.clear();key='';subjectKey='';active=false
   }
-  function draw(scene:Scene,camera:Camera,world:CoreWorld,width:number,height:number,delta:number){
+  function wakeGarden(delay:number){
+    if(gardenWake!==undefined)return
+    gardenWake=setTimeout(()=>{gardenWake=undefined;invalidate()},Math.max(1,delay))
+  }
+  function outdoorShadowPending(sun:DirectionalLight|undefined){
+    return gl.shadowMap.enabled&&(gl.shadowMap.autoUpdate||gl.shadowMap.needsUpdate)&&
+      (sun?.shadow.autoUpdate||sun?.shadow.needsUpdate)
+  }
+  function advanceGarden(scene:Scene,camera:Camera,width:number,height:number,now:number){
+    const part=gardenPart===0?1:2
+    const previous=gl.getRenderTarget(),background=scene.background,clear=gl.autoClear,linear=scene.userData.frameLinearTarget,slice=scene.userData.frameEnvironmentSlice
+    const autoUpdate=gl.shadowMap.autoUpdate,needsUpdate=gl.shadowMap.needsUpdate,showWater=creekWater?.visible
+    const clock=(nature?.userData.natureClock??scene.getObjectByName('nature_environment')?.userData.natureClock) as {value:number}|undefined
+    const liveTime=clock?.value
+    try{
+      if(part===1){nextGarden.setSize(width,height);gardenTime=liveTime??0}
+      if(clock)clock.value=gardenTime
+      gl.setRenderTarget(nextGarden);scene.userData.frameLinearTarget=nextGarden
+      gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=false
+      if(part===1){
+        scene.userData.frameEnvironmentSlice=undefined
+        syncDeskDepth(scene);gl.autoClear=true;gl.render(deskDepth,camera);gl.autoClear=false
+        if(creekDepth){creekDepth.sync();gl.render(creekDepth.scene,camera)}
+        if(creekWater)creekWater.visible=false
+      }else {scene.background=null;gl.autoClear=false}
+      scene.userData.frameEnvironmentSlice=part
+      gl.render(scene,camera)
+    }finally{
+      if(creekWater)creekWater.visible=showWater!
+      if(clock&&liveTime!==undefined)clock.value=liveTime
+      scene.background=background;scene.userData.frameEnvironmentSlice=slice;scene.userData.frameLinearTarget=linear
+      gl.setRenderTarget(previous);gl.shadowMap.autoUpdate=autoUpdate;gl.shadowMap.needsUpdate=needsUpdate;gl.autoClear=clear
+    }
+    gardenStats.batches++
+    gardenPart=part===1?1:0
+    if(part===2){
+      if(!gardenReady)gardenStats.viewUpdates++
+      const complete=nextGarden;nextGarden=garden;garden=complete
+      gardenReady=true;lastGarden=now;gardenStats.renders++
+    }
+  }
+  function drawCachedDesk(scene:Scene,camera:Camera,forest:Object3D,sun:DirectionalLight|undefined,postponeSun:boolean){
+    const background=scene.background,cached=scene.userData.frameNatureCached,visible=forest.visible,showWater=creekWater?.visible
+    const shadow=sun?.shadow,autoUpdate=shadow?.autoUpdate,needsUpdate=shadow?.needsUpdate
+    try{
+      if(shadow&&postponeSun){shadow.autoUpdate=false;shadow.needsUpdate=false}
+      // Workbench lamps still update. Only an outdoor shadow refresh needs the forest tree.
+      if(sun&&!outdoorShadowPending(sun))forest.visible=false
+      scene.background=garden.texture;scene.userData.frameNatureCached=true
+      if(creekWater)creekWater.visible=false
+      gl.render(scene,camera)
+    }finally{
+      if(shadow&&postponeSun){shadow.autoUpdate=autoUpdate!;shadow.needsUpdate=needsUpdate!}
+      forest.visible=visible;scene.background=background;scene.userData.frameNatureCached=cached
+      if(creekWater)creekWater.visible=showWater!
+    }
+  }
+  function draw(scene:Scene,camera:Camera,world:CoreWorld,width:number,height:number){
     const state=useCoreStore.getState(),id=state.heldId,stage=state.ritual?.stage
     const pour=stage==='prepare'&&state.pourPhase!=='carry'
     const subject=(state.vaseFocus||pour)?world.vase:id?world.flowers.get(id):undefined
     const deskStage=stage==='prepare'||stage==='trim'&&state.trimMoving||stage==='arrange'&&state.ritual?.arranging
-    if(scene.userData.frameTransmission&&!state.vaseFocus&&!pour&&deskStage&&world.active&&['carry','prop','move','pose','rotate'].includes(world.active.kind)){
-      if(active)restore()
-      if(!bench?.parent)bench=scene.getObjectByName('workbench_and_tools')
-      if(!nature?.parent)nature=scene.getObjectByName('three_dimensional_nature')??scene.getObjectByName('nature_environment')
-      if(bench&&nature){
-        const w=Math.max(1,Math.floor(width*gl.getPixelRatio())),h=Math.max(1,Math.floor(height*gl.getPixelRatio()))
-        const now=performance.now(),oldTarget=gl.getRenderTarget(),background=scene.background
-        const update=gl.shadowMap.autoUpdate,needsUpdate=gl.shadowMap.needsUpdate,clear=gl.autoClear,linearTarget=scene.userData.frameLinearTarget,cachedNature=scene.userData.frameNatureCached,slice=scene.userData.frameEnvironmentSlice
-        const clock=scene.getObjectByName('nature_environment')?.userData.natureClock as {value:number}|undefined,liveTime=clock?.value
-        const showBench=bench.visible,showNature=nature.visible
-        if(!creekWater){const water=scene.getObjectByName('creek_surface');if(water instanceof Mesh){creekWater=water;creekDepth=creekDepthPass(water)}}
-        const showWater=creekWater?.visible
-        const carryingFlowerByCreek=stage==='trim'&&creekWater!==undefined
-        try{
-          const viewChanged=garden.width!==w||garden.height!==h||!gardenCamera.equals(camera.matrixWorld)||!gardenProjection.equals(camera.projectionMatrix)
-          if(carryingFlowerByCreek){
-            lateDeskFrames=delta>.065?Math.min(6,lateDeskFrames+2):Math.max(0,lateDeskFrames-1)
-            if(lateDeskFrames>=4)pauseGardenUntil=now+360
-          }
-          // An unchanged eye can keep the last complete backdrop through GPU
-          // stalls while the hand, landing marker and contact light stay live.
-          const defer=carryingFlowerByCreek&&!viewChanged&&now<pauseGardenUntil
-          if(defer){gardenPart=0;gardenStats.deferred++}
-          const refresh=viewChanged||!defer&&(gardenPart!==0||now-lastGarden>=50&&!gardenRest)
-          if(refresh){
-            // A changed viewpoint is drawn completely now. At a fixed eye,
-            // alternate opaque ground and foliage/water work across two frames.
-            // Only swap a finished image into the foreground's background.
-            const immediate=viewChanged||lastGarden===-Infinity,part=immediate?0:gardenPart===0?1:2
-            const destination=immediate?garden:nextGarden
-            if(part!==2){destination.setSize(w,h);gardenTime=liveTime??0;lastGarden=now}
-            if(clock)clock.value=gardenTime
-            gl.setRenderTarget(destination);scene.userData.frameLinearTarget=destination
-            gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=false
-            // The static table is redrawn live over these same pixels. Its real
-            // depth can reject hidden ground/foliage in the outdoor pass too.
-            if(part!==2){
-              scene.userData.frameEnvironmentSlice=undefined
-              syncDeskDepth(scene);gl.autoClear=true;gl.render(deskDepth,camera);gl.autoClear=false
-              if(creekDepth){creekDepth.sync();gl.render(creekDepth.scene,camera)}
-            }else gl.autoClear=false
-            scene.userData.frameEnvironmentSlice=part
-            if(part===1&&creekWater)creekWater.visible=false
-            if(part===2)scene.background=null
-            gl.render(scene,camera);gl.autoClear=clear
-            if(creekWater)creekWater.visible=showWater!
-            scene.background=background;scene.userData.frameEnvironmentSlice=undefined
-            if(clock&&liveTime!==undefined)clock.value=liveTime
-            if(part===1){gardenPart=1;gardenStats.reused++}
-            else{
-              if(part===2)[garden,nextGarden]=[nextGarden,garden]
-              gardenPart=0;gardenRest=true;gardenCamera.copy(camera.matrixWorld);gardenProjection.copy(camera.projectionMatrix)
-              gardenStats.renders++;if(viewChanged)gardenStats.viewUpdates++
-            }
-            if(part)gardenStats.batches++
-          }else {gardenStats.reused++;gardenRest=false}
-          scene.userData.deskEnvironmentCache=gardenStats
-          bench.visible=showBench;scene.background=garden.texture;scene.userData.frameNatureCached=true
-          if(creekWater)creekWater.visible=false
-          gl.shadowMap.autoUpdate=update;gl.shadowMap.needsUpdate=needsUpdate
-          // Retain real forest geometry for shadows while reusing only its
-          // colour. Update the sun on a light frame, separate from the outdoor
-          // colour refresh; desk/contact shadows still follow every movement.
-          const suns:{light:DirectionalLight;needs:boolean}[]=[]
-          if(refresh||defer)scene.traverse(light=>{if(light instanceof DirectionalLight){suns.push({light,needs:light.shadow.needsUpdate});light.shadow.needsUpdate=false}})
-          try{gl.setRenderTarget(oldTarget);gl.render(scene,camera)}finally{for(const {light,needs}of suns)if(light.shadow)light.shadow.needsUpdate=needs}
-        }finally{
-          bench.visible=showBench;nature.visible=showNature;scene.background=background
-          if(creekWater)creekWater.visible=showWater!
-          gl.setRenderTarget(oldTarget);gl.shadowMap.autoUpdate=update;gl.shadowMap.needsUpdate=needsUpdate;gl.autoClear=clear;scene.userData.frameLinearTarget=linearTarget
-          scene.userData.frameNatureCached=cachedNature
-          scene.userData.frameEnvironmentSlice=slice
-          if(clock&&liveTime!==undefined)clock.value=liveTime
-        }
-        return
+    if(scene.userData.frameTransmission&&scene.userData.runtimeTimings?.ready&&!state.vaseFocus&&!pour&&deskStage){
+      const now=performance.now(),calibration=scene.userData.runtimeCalibration
+      const ratio=Math.min(startingPixelRatio(width,height,window.devicePixelRatio),calibration?.chosenDpr??1)
+      const w=Math.max(1,Math.floor(width*ratio)),h=Math.max(1,Math.floor(height*ratio))
+      const nextBench=bench?.parent?bench:scene.getObjectByName('workbench_and_tools')
+      const nextNature=nature?.parent?nature:(scene.getObjectByName('three_dimensional_nature')??scene.getObjectByName('nature_environment'))
+      camera.updateWorldMatrix(true,false)
+      const sceneChanged=nextNature!==nature||nextBench!==bench
+      if(sceneChanged){
+        bench=nextBench;nature=nextNature
+        const water=nature?.getObjectByName('creek_surface')
+        creekDepth?.dispose();creekWater=water instanceof Mesh?water:undefined;creekDepth=creekWater&&creekDepthPass(creekWater)
       }
-    }else {lastGarden=-Infinity;gardenPart=0;gardenRest=false;lateDeskFrames=0;pauseGardenUntil=-Infinity}
+      if(sceneChanged||gardenWidth!==w||gardenHeight!==h||!gardenCamera.equals(camera.matrixWorld)||!gardenProjection.equals(camera.projectionMatrix)){
+        gardenPart=0;gardenReady=false;lastDeskChange=now
+        gardenWidth=w;gardenHeight=h;gardenCamera.copy(camera.matrixWorld);gardenProjection.copy(camera.projectionMatrix)
+      }
+      const busy=world.active||world.stroke||world.pouring||scene.userData.orbitDragging
+      if(busy)lastDeskChange=now
+      const gesture=world.active&&deskGestures.has(world.active.kind)?world.active:null
+      if(bench&&nature){
+        const sun=scene.children.find((object):object is DirectionalLight=>object instanceof DirectionalLight&&object.castShadow)
+        const gardenInterval=creekWater?330:230
+        scene.userData.deskEnvironmentCache=gardenStats
+        if(gesture){
+          if(active)restore()
+          if(!gardenReady){
+            // An input at a new eye uses one ordinary render. Fill the cache when the hand is idle.
+            gardenPart=0;gl.render(scene,camera);return
+          }
+          // A moving hand is the time-critical pass. Refresh leaves and water after it pauses.
+          const due=gardenPart!==0||now-lastGarden>=gardenInterval
+          const refresh=due&&scene.userData.restingResolution?.active
+          if(refresh)advanceGarden(scene,camera,w,h,now)
+          else if(due){gardenPart=0;gardenStats.deferred++}
+          gardenStats.reused++
+          drawCachedDesk(scene,camera,nature,sun,true)
+          return
+        }
+        if(gardenReady&&!busy&&!subject){
+          if(active)restore()
+          const refresh=!sun?.shadow.needsUpdate&&(gardenPart!==0||now-lastGarden>=gardenInterval)
+          if(refresh)advanceGarden(scene,camera,w,h,now)
+          drawCachedDesk(scene,camera,nature,sun,refresh)
+          return
+        }
+        if(gardenReady||busy||document.hidden)gardenPart=0
+        else{
+          const quietFor=now-lastDeskChange
+          if(quietFor<gardenQuietMs)wakeGarden(gardenQuietMs-quietFor)
+          else if(outdoorShadowPending(sun))wakeGarden(32)
+          else{
+            advanceGarden(scene,camera,w,h,now)
+            if(gardenPart)wakeGarden(1)
+          }
+        }
+      }
+    }else {gardenPart=0;lastDeskChange=performance.now()}
     if(!subject||(!state.vaseFocus&&!pour&&stage!=='trim'&&stage!=='observe')){
       if(active)restore()
       gl.render(scene,camera);return
@@ -206,11 +249,11 @@ function createFocusView(gl:WebGLRenderer){
       camera.layers.mask=mask;scene.background=background;gl.autoClear=clear
     }
   }
-  return {draw,dispose(){restore();deskDepthMaterial.dispose();deskDepthMeshes.clear();creekDepth?.dispose();target.dispose();garden.dispose();nextGarden.dispose();plane.dispose();material.dispose()}}
+  return {draw,dispose(){if(gardenWake!==undefined)clearTimeout(gardenWake);restore();deskDepthMaterial.dispose();deskDepthMeshes.clear();creekDepth?.dispose();target.dispose();garden.dispose();nextGarden.dispose();plane.dispose();material.dispose()}}
 }
 export function FlowerFocus({world}:{world:CoreWorld}){
-  const gl=useThree(s=>s.gl),view=useMemo(()=>createFocusView(gl),[gl])
+  const {gl,invalidate}=useThree(),view=useMemo(()=>createFocusView(gl,invalidate),[gl,invalidate])
   useEffect(()=>()=>view.dispose(),[view])
-  useFrame(({scene,camera,size},delta)=>view.draw(scene,camera,world,size.width,size.height,delta),1)
+  useFrame(({scene,camera,size})=>view.draw(scene,camera,world,size.width,size.height),1)
   return null
 }

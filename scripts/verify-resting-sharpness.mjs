@@ -60,14 +60,16 @@ function installProbe() {
     const rect = main.getBoundingClientRect()
     const css = [rect.width, rect.height]
     const expected = Math.min(1, devicePixelRatio, Math.sqrt(1500000 / (rect.width * rect.height)))
+    const renderRatio = scene.userData.framePixelRatio ?? renderer.getPixelRatio()
     return {
       css,
       buffer: [main.width, main.height],
       visibleRatio: Math.min(main.width / rect.width, main.height / rect.height),
       expected,
-      renderRatio: renderer.getPixelRatio(),
+      renderRatio,
+      renderSize: css.map(value => Math.floor(value * renderRatio)),
       resting: scene.userData.restingResolution?.active === true,
-      drawn: lastDraw?.[0] === main.width && lastDraw?.[1] === main.height,
+      drawn: lastDraw?.[0] === main.width && lastDraw?.[1] === main.height && lastDraw?.[2] === renderRatio,
       eye: camera.position.toArray(),
       orientation: camera.quaternion.toArray(),
     }
@@ -78,13 +80,13 @@ function installProbe() {
     const frame = userFrame && phase ? {
       phase,
       at: performance.now(),
-      ratio: this.getPixelRatio(),
+      ratio: scene.userData.framePixelRatio ?? this.getPixelRatio(),
       resting: scene.userData.restingResolution?.active === true,
     } : null
     depth++
     try {
       const result = render.call(this, subject, lens)
-      if (userFrame) lastDraw = [main.width, main.height]
+      if (userFrame) lastDraw = [main.width, main.height, scene.userData.framePixelRatio ?? this.getPixelRatio()]
       return result
     } finally {
       depth--
@@ -109,14 +111,14 @@ function installProbe() {
 function waitForRest(page) {
   return page.waitForFunction(() => {
     const state = window.__restingSharpnessQA.state()
-    return state.drawn && state.resting && state.visibleRatio >= state.expected - .035
+    return state.drawn && state.resting && state.renderRatio >= state.expected - .035
   }, null, { timeout: 12000 })
 }
 
 function waitForInteractive(page) {
   return page.waitForFunction(() => {
     const state = window.__restingSharpnessQA.state()
-    return state.drawn && !state.resting && state.visibleRatio < state.expected - .06
+    return state.drawn && !state.resting && state.renderRatio < state.expected - .06
   }, null, { timeout: 5000 })
 }
 
@@ -173,7 +175,7 @@ try {
       await waitForRest(page)
       const orbitRestoreMs = Math.round(performance.now() - orbitReleasedAt)
       const orbitRest = await capture(page, id + '-orbit-resting')
-      assert.ok(orbitRest.visibleRatio > orbitInteractive.visibleRatio + .06, '松手后实际显示的像素密度提高')
+      assert.ok(orbitRest.renderRatio > orbitInteractive.renderRatio + .06, '松手后场景的实际绘制分辨率提高')
       const dot = orbitRest.orientation.reduce((sum, value, i) => sum + value * orbitInteractive.orientation[i], 0)
       const eyeShift = Math.hypot(...orbitRest.eye.map((value, i) => value - orbitInteractive.eye[i]))
       assert.ok(Math.abs(dot) > .9999 && eyeShift < .005, '环视清晰对照使用同机位')
@@ -217,7 +219,7 @@ try {
       await waitForRest(page)
       const carryRestoreMs = Math.round(performance.now() - releasedAt)
       const carryRest = await capture(page, id + '-carry-resting')
-      assert.ok(carryRest.visibleRatio > carryInteractive.visibleRatio + .06, '放下后恢复显示分辨率')
+      assert.ok(carryRest.renderRatio > carryInteractive.renderRatio + .06, '放下后恢复场景绘制分辨率')
       const frames = await page.evaluate(() => window.__restingSharpnessQA.records)
       const orbit = frameStats(frames.filter(frame => frame.phase === 'orbit'))
       const carry = frameStats(frames.filter(frame => frame.phase === 'carry'))

@@ -5,7 +5,13 @@ import {useThree} from '@react-three/fiber'
 import {UnsignedInt101111Type,RGBFormat,LinearMipmapLinearFilter,Mesh,OrthographicCamera,PlaneGeometry,Scene,ShaderMaterial,Vector2,WebGLRenderTarget,type Texture,type Material,type Object3D} from 'three'
 import {lowWoodlandQuality} from './render-quality'
 
-export const FrameTransmission=createContext<{texture:Texture;size:Vector2}|null>(null)
+export const FrameTransmission=createContext<{sampler:{value:Texture};size:Vector2}|null>(null)
+
+function frameTargets(){
+ const colour=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2,depthBuffer:true})
+ const transmitted=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,depthBuffer:false,generateMipmaps:true,minFilter:LinearMipmapLinearFilter})
+ return {colour,transmitted,dispose(){colour.dispose();transmitted.dispose()}}
+}
 
 /** Reuse the current opaque HDR frame for glass instead of drawing the forest twice. */
 export function FrameRendering({children}:{children:ReactNode}){
@@ -19,19 +25,19 @@ export function FrameRendering({children}:{children:ReactNode}){
  },[gl])
  const frame=useMemo(()=>{
   if(!lowWoodlandQuality||new URLSearchParams(location.search).has('native-render')||!gl.extensions.has('EXT_color_buffer_float'))return null
-  const colour=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2,depthBuffer:true})
-  const transmitted=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,depthBuffer:false,generateMipmaps:true,minFilter:LinearMipmapLinearFilter})
+  const live=frameTargets()
   const output=new Scene(),camera=new OrthographicCamera(-1,1,1,-1,0,1),geometry=new PlaneGeometry(2,2)
-  const material=new ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{image:{value:colour.texture}},
+  const material=new ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{image:{value:live.colour.texture}},
    vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
    fragmentShader:'uniform sampler2D image;varying vec2 vUv;void main(){gl_FragColor=texture2D(image,vUv);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'})
   output.add(new Mesh(geometry,material))
-  return {displayLight:displayLightTexture(),colour,transmitted,output,camera,geometry,material,transmission:{texture:transmitted.texture,size:new Vector2(1,1)}}
+  return {displayLight:displayLightTexture(),live,output,camera,geometry,material,transmission:{sampler:{value:live.transmitted.texture},size:new Vector2(1,1)}}
  },[gl,scene])
  useLayoutEffect(()=>{
   if(!frame)return
   const render=gl.render,draw=gl.renderBufferDirect,size=new Vector2(),rootScene=scene
   let water:Mesh|undefined,creekDepth:ReturnType<typeof creekDepthPass>|undefined
+  let resting:ReturnType<typeof frameTargets>|undefined,activeColour=frame.live.colour
   let phase:'idle'|'opaque'|'overlay'='idle',view:Parameters<typeof gl.render>[1]|undefined
   let hasOverlay=false,hasTransmission=false
   const workbench=new WeakMap<Object3D,boolean>()
@@ -65,13 +71,18 @@ export function FrameRendering({children}:{children:ReactNode}){
    };material.needsUpdate=true
   }
   scene.traverse(o=>{if(o instanceof Mesh)for(const m of Array.isArray(o.material)?o.material:[o.material])prepareDisplay(m)})
+  const sizeTargets=({colour,transmitted}:ReturnType<typeof frameTargets>)=>{
+   if(colour.width===size.x&&colour.height===size.y)return
+   colour.setSize(size.x,size.y);transmitted.setSize(size.x,size.y)
+   gl.initRenderTarget(transmitted)
+  }
   scene.userData.warmFrame=(camera:Parameters<typeof gl.render>[1])=>{
    const previous=gl.getRenderTarget(),pending:Promise<unknown>[]=[]
    try{
     if(!water){const found=scene.getObjectByName('creek_surface');if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}}
-    gl.getDrawingBufferSize(size);frame.colour.setSize(size.x,size.y);frame.transmitted.setSize(size.x,size.y);frame.transmission.size.copy(size)
-    gl.initRenderTarget(frame.colour);gl.initRenderTarget(frame.transmitted);water?.userData.warmOptics?.(gl)
-    gl.setRenderTarget(frame.colour)
+    gl.getDrawingBufferSize(size);sizeTargets(frame.live);frame.transmission.size.copy(size)
+    gl.initRenderTarget(frame.live.colour);water?.userData.warmOptics?.(gl)
+    gl.setRenderTarget(frame.live.colour)
     if(creekDepth)pending.push(gl.compileAsync(creekDepth.scene,camera))
     gl.setRenderTarget(null);pending.push(gl.compileAsync(frame.output,frame.camera))
    }finally{gl.setRenderTarget(previous)}
@@ -85,7 +96,7 @@ export function FrameRendering({children}:{children:ReactNode}){
     const slice=rootScene.userData.frameEnvironmentSlice,foliage=material.alphaTest>0||material.alphaToCoverage||material.transparent
     if(slice===1&&foliage||slice===2&&!foliage)return
    }
-   if(phase!=='idle'&&camera===view&&gl.getRenderTarget()===frame.colour){
+   if(phase!=='idle'&&camera===view&&gl.getRenderTarget()===activeColour){
     if(rootScene.userData.frameNatureCached&&inNature(object))return
     const transmission=material.userData.frameTransmission===true
     const overlay=object!==water&&(material.transparent||transmission)
@@ -96,7 +107,7 @@ export function FrameRendering({children}:{children:ReactNode}){
     }
     if(phase==='overlay'&&!overlay)return
    }
-   const linear=gl.getRenderTarget()===frame.colour||Boolean(rootScene.userData.frameLinearTarget&&gl.getRenderTarget()===rootScene.userData.frameLinearTarget)
+   const linear=gl.getRenderTarget()===activeColour||Boolean(rootScene.userData.frameLinearTarget&&gl.getRenderTarget()===rootScene.userData.frameLinearTarget)
    if(linear)prepareDisplay(material)
    const display=displays.get(material)
    if(display){display.linear.value=linear?1:0;display.exposure.value=gl.toneMappingExposure;if(material instanceof ShaderMaterial)material.uniformsNeedUpdate=true}
@@ -104,17 +115,21 @@ export function FrameRendering({children}:{children:ReactNode}){
   }
   gl.render=function(object,camera){
    if(object!==scene||gl.getRenderTarget()||!gl.autoClear||phase!=='idle')return render.call(this,object,camera)
-   gl.getDrawingBufferSize(size)
-   if(frame.colour.width!==size.x||frame.colour.height!==size.y){
-    frame.colour.setSize(size.x,size.y);frame.transmitted.setSize(size.x,size.y)
-    frame.transmission.size.copy(size);gl.initRenderTarget(frame.transmitted)
-   }
+   const wanted: number|undefined=scene.userData.runtimeTimings?.ready?scene.userData.framePixelRatio:undefined
+   const buffers=wanted!==undefined&&scene.userData.restingResolution?.active?(resting??=frameTargets()):frame.live
+   if(wanted===undefined)gl.getDrawingBufferSize(size)
+   else {gl.getSize(size).multiplyScalar(wanted).floor();size.set(Math.max(1,size.x),Math.max(1,size.y))}
+   sizeTargets(buffers)
+   const {colour,transmitted}=buffers
+   activeColour=colour
+   frame.transmission.size.copy(size);frame.transmission.sampler.value=transmitted.texture
+   frame.material.uniforms.image.value=colour.texture
    const clear=gl.autoClear,shadow=gl.shadowMap.autoUpdate,reset=gl.info.autoReset
    if(reset)gl.info.reset();gl.info.autoReset=false
    view=camera
    hasOverlay=false;hasTransmission=false
    try{
-    phase='opaque';gl.setRenderTarget(frame.colour);gl.autoClear=true
+    phase='opaque';gl.setRenderTarget(colour);gl.autoClear=true
     if(!water){const found=scene.getObjectByName('creek_surface');if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}}
     if(creekDepth&&water?.visible){
      creekDepth.sync();gl.shadowMap.autoUpdate=false;render.call(this,creekDepth.scene,camera)
@@ -123,10 +138,10 @@ export function FrameRendering({children}:{children:ReactNode}){
     render.call(this,scene,camera)
     // A view without glass needs no transmission mip chain. If every overlay
     // is outside this frustum, the resolved opaque image is already complete.
-    if(hasTransmission)gl.copyTextureToTexture(frame.colour.texture,frame.transmitted.texture)
+    if(hasTransmission)gl.copyTextureToTexture(colour.texture,transmitted.texture)
     if(hasOverlay){
      // copyTextureToTexture unbinds the read and draw framebuffers.
-     phase='overlay';gl.setRenderTarget(frame.colour);gl.autoClear=false;gl.shadowMap.autoUpdate=false
+     phase='overlay';gl.setRenderTarget(colour);gl.autoClear=false;gl.shadowMap.autoUpdate=false
      // The opaque pass already drew the water. Hiding it here also skips its
      // reflection callback, which runs before the draw filter.
      const waterVisible=water?.visible
@@ -135,10 +150,10 @@ export function FrameRendering({children}:{children:ReactNode}){
     }
     phase='idle';gl.setRenderTarget(null);gl.autoClear=true
     render.call(this,frame.output,frame.camera)
-   }finally{phase='idle';view=undefined;gl.autoClear=clear;gl.shadowMap.autoUpdate=shadow;gl.info.autoReset=reset;gl.setRenderTarget(null)}
+   }finally{phase='idle';view=undefined;activeColour=frame.live.colour;gl.autoClear=clear;gl.shadowMap.autoUpdate=shadow;gl.info.autoReset=reset;gl.setRenderTarget(null)}
   }
-  return()=>{creekDepth?.dispose();gl.setOpaqueSort(null);gl.render=render;gl.renderBufferDirect=draw;delete scene.userData.frameTransmission;delete scene.userData.warmFrame;for(const [material,old]of displays){material.onBeforeCompile=old.before;material.customProgramCacheKey=old.key;material.needsUpdate=true}}
+  return()=>{resting?.dispose();creekDepth?.dispose();gl.setOpaqueSort(null);gl.render=render;gl.renderBufferDirect=draw;delete scene.userData.frameTransmission;delete scene.userData.warmFrame;for(const [material,old]of displays){material.onBeforeCompile=old.before;material.customProgramCacheKey=old.key;material.needsUpdate=true}}
  },[gl,scene,frame])
- useEffect(()=>()=>{frame?.displayLight.dispose();frame?.colour.dispose();frame?.transmitted.dispose();frame?.material.dispose();frame?.geometry.dispose()},[frame])
+ useEffect(()=>()=>{frame?.displayLight.dispose();frame?.live.dispose();frame?.material.dispose();frame?.geometry.dispose()},[frame])
  return <FrameTransmission.Provider value={frame?.transmission??null}>{children}</FrameTransmission.Provider>
 }

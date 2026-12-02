@@ -10,7 +10,7 @@ export default function PropGlass({model,waterPlane}:{model:Object3D;waterPlane?
   const defines=useMemo(()=>frame?{STANDARD:'',PHYSICAL:'',USE_TRANSMISSION:''}:{STANDARD:'',PHYSICAL:''},[frame])
   const wall=useMemo(()=>model.getObjectByName('glass_hollow_wall'),[model])
   const optics=useMemo<MeshPhysicalMaterial['onBeforeCompile']>(()=>shader=>{
-    if(frame)Object.assign(shader.uniforms,{transmission:{value:1},transmissionSamplerMap:{value:frame.texture},transmissionSamplerSize:{value:frame.size},thickness:{value:.005},attenuationColor:{value:new Color('#f0f6f2')},attenuationDistance:{value:.8}})
+    if(frame)Object.assign(shader.uniforms,{transmission:{value:1},transmissionSamplerMap:frame.sampler,transmissionSamplerSize:{value:frame.size},thickness:{value:.005},attenuationColor:{value:new Color('#f0f6f2')},attenuationDistance:{value:.8}})
     shader.uniforms.liquidPlane={value:waterPlane??new Vector4(0,1,0,1)}
     const localVaryings='varying vec3 tumblerPoint;\nvarying vec3 tumblerEye;\n'
     shader.vertexShader=localVaryings+shader.vertexShader.replace('#include <begin_vertex>',

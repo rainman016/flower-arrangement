@@ -20,10 +20,16 @@ export function InteractionResolution({world}:{world:CoreWorld}){
     cameraWorld:new Matrix4(),projection:new Matrix4(),deskOnScreen:new Vector3(),
     resting:{active:false,ratio:1,width:0,height:0,ambientInterval:0},
   })
-  const setRatio=useCallback((ratio:number)=>{
+  const setCanvasRatio=useCallback((ratio:number)=>{
     if(Math.abs(gl.getPixelRatio()-ratio)<.001)return
     setDpr(ratio);notifyResolution(ratio)
   },[gl,setDpr,notifyResolution])
+  const setRatio=useCallback((ratio:number)=>{
+    // After warmup, only the scene target changes when the player acts.
+    if(canSharpenAtRest&&scene.userData.frameTransmission&&scene.userData.runtimeTimings?.ready){
+      scene.userData.framePixelRatio=ratio
+    }else setCanvasRatio(ratio)
+  },[scene,setCanvasRatio])
   const wakeAfterQuiet=useCallback((now:number)=>{
     const b=budget.current
     if(!canSharpenAtRest||b.timer!==undefined||b.pressed||document.hidden||!scene.userData.runtimeTimings?.ready)return
@@ -104,6 +110,7 @@ export function InteractionResolution({world}:{world:CoreWorld}){
       if(state.timer!==undefined){clearTimeout(state.timer);state.timer=undefined}
       unsubscribe()
       delete scene.userData.restingResolution
+      delete scene.userData.framePixelRatio
       window.removeEventListener('pointerdown',down,true)
       window.removeEventListener('pointermove',move,true)
       window.removeEventListener('pointerup',up,true)
@@ -140,8 +147,10 @@ export function InteractionResolution({world}:{world:CoreWorld}){
         b.resting.ratio=ratio
         // Repaint ambient movement less often while displaying more pixels.
         b.resting.ambientInterval=ratio>b.interactiveRatio*1.15?125:0
+        // A single post-load resize sets the display size for both quality modes.
+        if(scene.userData.frameTransmission)setCanvasRatio(b.deskRatio)
         setRatio(ratio)
-        b.resting.width=gl.domElement.width;b.resting.height=gl.domElement.height
+        b.resting.width=Math.floor(size.width*ratio);b.resting.height=Math.floor(size.height*ratio)
       }else wakeAfterQuiet(now)
     }
     if(!moving){
