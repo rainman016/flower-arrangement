@@ -8,8 +8,8 @@ import { chromium } from '@playwright/test'
 import { gpuArguments, verifyGpu } from './browser-gpu.mjs'
 import { deskMouseTargets, visibleDeskPoint } from './desk-mouse-targets.mjs'
 
-const candidate = resolve(process.env.FLOWER_DELIVERY || '../../art/deliverables/near-desk-response-review')
-const reference = resolve(process.env.FLOWER_REFERENCE_DELIVERY || '../../art/deliverables/desk-detail-review')
+const candidate = resolve(process.env.FLOWER_DELIVERY || '../../art/deliverables/desk-live-detail-review')
+const reference = resolve(process.env.FLOWER_REFERENCE_DELIVERY || '../../art/deliverables/near-desk-response-review')
 const output = resolve(process.env.FLOWER_VALIDATION || resolve(candidate, 'validation/near-desk-response'))
 const sceneNames = { bamboo: '竹林清风', creek: '溪畔观流' }
 const sceneIds = [...new Set((process.env.FLOWER_SCENES || 'bamboo').split(/[\s,]+/).filter(Boolean))]
@@ -32,12 +32,19 @@ function installProbe() {
   const { renderer, scene, camera, world } = window.__coreInspect
   const canvas = renderer.domElement
   const originalRender = renderer.render
+  const originalSetTarget = renderer.setRenderTarget
   let current
   let depth = 0
   let offscreen = 0
+  let sampledDeskRatio
+  let sampledDeskSize
   const renderRatio = () => {
     const ratio = scene.userData.framePixelRatio
     return Number.isFinite(ratio) && ratio > 0 ? ratio : renderer.getPixelRatio()
+  }
+  const deskRatio = () => {
+    const ratio = scene.userData.frameDeskPixelRatio
+    return Number.isFinite(ratio) && ratio > 0 ? ratio : undefined
   }
   const buffer = () => [canvas.width, canvas.height]
   const snapshot = () => ({
@@ -48,6 +55,7 @@ function installProbe() {
     if (!current || event.target !== canvas || !event.isTrusted) return
     if (event.type === 'pointermove') {
       if (current.phase === 'move') current.moves.push(performance.now())
+      if (current.phase === 'move-shot') current.shotMoveAt = performance.now()
       return
     }
     current.events.push({ phase: current.phase, type: event.type, at: performance.now(), eventAt: event.timeStamp })
@@ -61,15 +69,26 @@ function installProbe() {
     })
   }).observe(canvas, { attributeFilter: ['width', 'height'], attributeOldValue: true })
 
+  renderer.setRenderTarget = function (...args) {
+    if (depth && current) {
+      sampledDeskRatio = deskRatio() ?? sampledDeskRatio
+      if (sampledDeskRatio && args[0] && !sampledDeskSize) sampledDeskSize = [args[0].width, args[0].height]
+    }
+    return originalSetTarget.apply(this, args)
+  }
+
   renderer.render = function (subject, lens, ...args) {
     let frame
     if (!depth && current) {
       if (this.getRenderTarget()) offscreen++
       else {
+        sampledDeskRatio = deskRatio()
+        sampledDeskSize = undefined
         frame = {
           phase: current.phase, at: performance.now(), tick: document.timeline.currentTime,
           active: world.active?.id, kind: world.active?.kind,
-          world: subject === scene && lens === camera, offscreen, ...snapshot(),
+          world: subject === scene && lens === camera, offscreen,
+          resting: scene.userData.restingResolution?.active === true, ...snapshot(),
         }
         offscreen = 0
       }
@@ -81,6 +100,12 @@ function installProbe() {
       depth--
       if (frame) {
         frame.done = performance.now()
+        const reportedDeskRatio = deskRatio() ?? sampledDeskRatio
+        frame.deskRenderRatio = reportedDeskRatio ?? frame.renderRatio
+        frame.deskRatioExplicit = reportedDeskRatio !== undefined
+        frame.deskTarget = sampledDeskSize
+        frame.drawCalls = this.info.render.calls
+        frame.triangles = this.info.render.triangles
         const last = current.frames.at(-1)
         if (frame.tick != null && last?.tick === frame.tick && last.phase === frame.phase &&
             last.active === frame.active && last.kind === frame.kind) {
@@ -88,18 +113,60 @@ function installProbe() {
           last.offscreen += frame.offscreen
           last.world ||= frame.world
         } else current.frames.push(frame)
+        if (current.shotSubject === frame.active && current.phase === 'move-shot' &&
+            current.shotMoveAt !== undefined && !frame.resting && !current.shot) {
+          // Copy the presented draw before Playwright can wait for the page to be idle.
+          const image = document.createElement('canvas')
+          ;[image.width, image.height] = frame.buffer
+          image.getContext('2d').drawImage(canvas, 0, 0)
+          current.shot = { image, frame: { ...frame, moveToDrawMs: frame.at - current.shotMoveAt } }
+        }
       }
     }
   }
   window.__nearDeskQA = {
     arm() { offscreen = 0; current = { phase: 'pickup', before: snapshot(), events: [], moves: [], frames: [], mutations: [] } },
     phase(phase) { current.phase = phase },
-    finish() { const result = { ...current, after: snapshot() }; current = undefined; return result },
+    armShot(subject) { current.phase = 'move-shot'; current.shotSubject = subject },
+    hasShot() { return Boolean(current.shot) },
+    takeShot() {
+      const { image, frame } = current.shot
+      current.shot = null
+      current.shotSubject = null
+      return { frame, png: image.toDataURL('image/png').split(',')[1] }
+    },
+    finish() {
+      const { shot, ...result } = current
+      current = undefined
+      return { ...result, after: snapshot() }
+    },
   }
 }
 
 function percentile(sorted, q) {
   return sorted.length ? sorted[Math.ceil(sorted.length * q) - 1] : null
+}
+
+function movingStats(probe) {
+  const moving = probe.frames.filter(frame => frame.phase === 'move')
+  assert.ok(moving.length >= 6 && probe.moves.length >= 10, '拖动区间有足够实际画面和真实输入')
+  const intervals = moving.slice(1).map((frame, i) => frame.at - moving[i].at).sort((a, b) => a - b)
+  const inputIntervals = probe.moves.slice(1).map((time, i) => time - probe.moves[i]).sort((a, b) => a - b)
+  const sortedUnique = field => [...new Set(moving.map(frame => frame[field]))].sort((a, b) => a - b)
+  return {
+    count: moving.length, pointerMoves: probe.moves.length,
+    inputP95Ms: percentile(inputIntervals, .95),
+    elapsedMs: moving.at(-1).at - moving[0].at,
+    p50Ms: percentile(intervals, .50), p95Ms: percentile(intervals, .95), p99Ms: percentile(intervals, .99),
+    maxMs: intervals.at(-1), over50Ms: intervals.filter(ms => ms > 50).length,
+    renderRatios: sortedUnique('renderRatio'),
+    deskRenderRatios: sortedUnique('deskRenderRatio'),
+    explicitDeskRatioFrames: moving.filter(frame => frame.deskRatioExplicit).length,
+    worldScreenDraws: moving.filter(frame => frame.world).length,
+    offscreenRenders: moving.reduce((sum, frame) => sum + frame.offscreen, 0),
+    trianglesP95: percentile(moving.map(frame => frame.triangles).sort((a, b) => a - b), .95),
+    drawCallsP95: percentile(moving.map(frame => frame.drawCalls).sort((a, b) => a - b), .95),
+  }
 }
 
 function summarize(probe, subject) {
@@ -108,10 +175,6 @@ function summarize(probe, subject) {
   const first = probe.frames.find(frame => frame.at >= down.at && frame.phase === 'pickup')
   const acted = probe.frames.find(frame => frame.at >= down.at && frame.phase === 'pickup' && frame.active === subject)
   assert.ok(first && acted, '首次绘制与拿起物件后的绘制实际提交')
-  const moving = probe.frames.filter(frame => frame.phase === 'move')
-  assert.ok(moving.length >= 6 && probe.moves.length >= 10, '拖动区间有足够实际画面和真实输入')
-  const intervals = moving.slice(1).map((frame, i) => frame.at - moving[i].at).sort((a, b) => a - b)
-  const inputIntervals = probe.moves.slice(1).map((time, i) => time - probe.moves[i]).sort((a, b) => a - b)
   const buffers = [...new Set([probe.before, ...probe.frames, ...probe.mutations, probe.after]
     .map(entry => entry.buffer.join('×')))]
   return {
@@ -121,16 +184,7 @@ function summarize(probe, subject) {
     eventToObjectSubmissionMs: acted.done - down.eventAt,
     pointerQueueMs: Math.max(0, down.at - down.eventAt),
     reusedOnPickup: acted.cacheReuses > probe.before.cacheReuses,
-    moving: {
-      count: moving.length, pointerMoves: probe.moves.length,
-      inputP95Ms: percentile(inputIntervals, .95),
-      elapsedMs: moving.at(-1).at - moving[0].at,
-      p50Ms: percentile(intervals, .50), p95Ms: percentile(intervals, .95), p99Ms: percentile(intervals, .99),
-      maxMs: intervals.at(-1), over50Ms: intervals.filter(ms => ms > 50).length,
-      renderRatios: [...new Set(moving.map(frame => frame.renderRatio))].sort((a, b) => a - b),
-      worldScreenDraws: moving.filter(frame => frame.world).length,
-      offscreenRenders: moving.reduce((sum, frame) => sum + frame.offscreen, 0),
-    },
+    moving: movingStats(probe),
     buffers, canvasSizeMutations: probe.mutations.length,
   }
 }
@@ -157,6 +211,35 @@ async function screenshot(page, label) {
   return file
 }
 
+async function movePointer(page, steps, intervalMs, position) {
+  const started = performance.now()
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(...position(i / steps))
+    // Pace against wall time so CDP's own latency does not add to every input interval.
+    await delay(Math.max(1, started + i * intervalMs - performance.now()))
+  }
+}
+
+async function orbit(page) {
+  await waitForRest(page)
+  const quaternion = () => page.evaluate(() => window.__coreInspect.camera.quaternion.toArray())
+  const before = await quaternion()
+  await page.mouse.move(1250, 590)
+  await page.evaluate(() => window.__nearDeskQA.arm())
+  await page.mouse.down()
+  await page.evaluate(() => window.__nearDeskQA.phase('move'))
+  await movePointer(page, 132, 1000 / 60, f => [1250 - Math.PI * f / (.005 * 4), 590])
+  await page.evaluate(() => window.__nearDeskQA.phase('release'))
+  await page.mouse.up()
+  await waitForRest(page)
+  const probe = await page.evaluate(() => window.__nearDeskQA.finish())
+  const after = await quaternion()
+  const dot = Math.abs(before.reduce((sum, value, i) => sum + value * after[i], 0))
+  const angle = Math.acos(Math.min(1, dot)) * 360 / Math.PI
+  assert.ok(angle > 40 && angle < 50, '从正面实际环视约 45°')
+  return { angle, moving: movingStats(probe), probe }
+}
+
 async function carry(page, id, flower, label) {
   await waitForRest(page)
   const original = await page.evaluate(subject => {
@@ -173,15 +256,16 @@ async function carry(page, id, flower, label) {
   await page.mouse.up()
   await activeDraw(page, id)
   await page.evaluate(() => window.__nearDeskQA.phase('move'))
-  const started = performance.now()
-  for (let i = 0; i <= 72; i++) {
-    const f = (1 - Math.cos(i / 72 * Math.PI * 5)) / 2
-    await page.mouse.move(start.x + (end.x - start.x) * f, start.y + (end.y - start.y) * f)
-    // Pace against wall time so CDP's own latency does not add to every input interval.
-    await delay(Math.max(1, started + (i + 1) * 13 - performance.now()))
-  }
-  await page.evaluate(() => window.__nearDeskQA.phase('image'))
-  const heldImage = await screenshot(page, label + '-held')
+  const point = f => [start.x + (end.x - start.x) * f, start.y + (end.y - start.y) * f]
+  await movePointer(page, 73, 13, t => point((1 - Math.cos(t * Math.PI * 5)) / 2))
+  await page.evaluate(subject => window.__nearDeskQA.armShot(subject), id)
+  await page.mouse.move(...point(.55))
+  await page.waitForFunction(() => window.__nearDeskQA.hasShot(), null, { timeout: 5000 })
+  const { frame: liveFrame, png } = await page.evaluate(() => window.__nearDeskQA.takeShot())
+  const heldImage = label + '-held.png'
+  await writeFile(resolve(output, heldImage), Buffer.from(png, 'base64'))
+  assert.equal(liveFrame.active, id)
+  assert.ok(!liveFrame.resting && liveFrame.moveToDrawMs >= 0, '画面来自真实移动后的非静止帧')
   await page.evaluate(() => window.__nearDeskQA.phase('place'))
   await page.mouse.click(end.x, end.y)
   await page.waitForFunction(() => !window.__coreInspect.world.active, null, { timeout: 6500 })
@@ -208,7 +292,7 @@ async function carry(page, id, flower, label) {
   await page.keyboard.press('Control+z')
   const undone = await page.evaluate(() => window.__coreInspect.read().history.present)
   assert.deepEqual(undone, original.history, '原有撤销规则仍可恢复放置前的桌面')
-  return { ...summarize(probe, id), images: { held: heldImage, placed: placedImage }, destination, probe }
+  return { ...summarize(probe, id), images: { held: heldImage, placed: placedImage }, liveFrame, destination, probe }
 }
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: gpuArguments() })
@@ -240,6 +324,7 @@ async function measure(label, build, sceneId) {
       return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
     }))
     await page.evaluate(installProbe)
+    const turn = await orbit(page)
     await click('开始插花')
     await click('准备花材')
     await click('用这些花材开始备席')
@@ -262,16 +347,27 @@ async function measure(label, build, sceneId) {
         assert.equal(value.canvasSizeMutations, 0, '没有重建可见 canvas')
       }
     }
-    const result = { label, sceneId, sha256: build.sha256, gpu, selectorMs: selected - opened, readyMs: ready - selected, vase, flower }
+    const minimumDeskRatio = Number(process.env.FLOWER_MIN_DESK_RATIO ?? 0)
+    if (label === 'after' && minimumDeskRatio > 0) {
+      for (const subject of [vase, flower]) {
+        assert.ok(subject.liveFrame.deskRatioExplicit && subject.liveFrame.deskRenderRatio >= minimumDeskRatio,
+          '拖动实拍达到所需桌面像素密度')
+        assert.ok(subject.moving.explicitDeskRatioFrames > 0 && subject.moving.deskRenderRatios[0] >= minimumDeskRatio,
+          '连续移动过程中保持所需桌面像素密度')
+      }
+    }
+    const result = { label, sceneId, sha256: build.sha256, gpu, selectorMs: selected - opened, readyMs: ready - selected, orbit: turn, vase, flower }
     await writeFile(resolve(output, label + '-' + sceneId + '.json'), JSON.stringify(result, null, 2))
     console.log(JSON.stringify({
       label, sceneId, gpu, readyMs: Math.round(result.readyMs),
-      vase: { click: vase.eventToObjectSubmissionMs, p95: vase.moving.p95Ms, cache: vase.reusedOnPickup, buffers: vase.buffers },
-      flower: { click: flower.eventToObjectSubmissionMs, p95: flower.moving.p95Ms, cache: flower.reusedOnPickup, buffers: flower.buffers },
+      orbit: { degrees: turn.angle, p95: turn.moving.p95Ms, ratio: turn.moving.renderRatios },
+      vase: { click: vase.eventToObjectSubmissionMs, p95: vase.moving.p95Ms, deskRatio: vase.liveFrame.deskRenderRatio, cache: vase.reusedOnPickup, buffers: vase.buffers },
+      flower: { click: flower.eventToObjectSubmissionMs, p95: flower.moving.p95Ms, deskRatio: flower.liveFrame.deskRenderRatio, cache: flower.reusedOnPickup, buffers: flower.buffers },
     }))
     const { probe: vaseProbe, ...vaseSummary } = vase
     const { probe: flowerProbe, ...flowerSummary } = flower
-    return { ...result, vase: vaseSummary, flower: flowerSummary }
+    const { probe: orbitProbe, ...orbitSummary } = turn
+    return { ...result, orbit: orbitSummary, vase: vaseSummary, flower: flowerSummary }
   } finally {
     await context.close()
   }
@@ -283,10 +379,12 @@ try {
     const before = await measure('before', beforeBuild, sceneId)
     const after = await measure('after', afterBuild, sceneId)
     assert.equal(before.gpu, after.gpu, '前后使用同一显卡')
-    const differences = Object.fromEntries(['vase', 'flower'].map(key => [key, {
+    const differences = { orbit: { movingP95Ms: after.orbit.moving.p95Ms - before.orbit.moving.p95Ms } }
+    for (const key of ['vase', 'flower']) differences[key] = {
       clickMs: after[key].pointerdownToObjectDrawMs - before[key].pointerdownToObjectDrawMs,
       movingP95Ms: after[key].moving.p95Ms - before[key].moving.p95Ms,
-    }]))
+      liveDeskRatio: after[key].liveFrame.deskRenderRatio - before[key].liveFrame.deskRenderRatio,
+    }
     results.push({ before, after, differences })
     await writeFile(resolve(output, 'report.json'), JSON.stringify({
       viewport, offline: true, timing: 'trusted pointer to WebGL draw submission, not physical GPU presentation', results,

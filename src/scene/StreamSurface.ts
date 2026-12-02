@@ -347,6 +347,9 @@ export function streamSurface(source:Mesh,level:number,eye:Camera,time:{value:nu
     if(!moved&&!bedUpdated){
       const age=time.value-last
       if(age<(cachedMirror?1.15:.14)){mirrorStats.reused++;return}
+      // A turn inside the wider capture needs only reprojection. Save a new
+      // capture during the gesture for views that cross its coverage boundary.
+      if(mirrorEye&&mirrorStats.renders>0&&args[1].userData.orbitDragging){mirrorStats.deferred++;return}
       const shadowScheduled=now-(args[1].userData.outdoorShadowScheduledAt??-Infinity)<24
       if(cachedMirror&&shadowScheduled&&age<1.48){mirrorStats.deferred++;return}
       if(lowWoodlandQuality&&time.value!==last&&now-lastPass<65)return

@@ -10,7 +10,7 @@ export default function PropGlass({model,waterPlane}:{model:Object3D;waterPlane?
   const defines=useMemo(()=>frame?{STANDARD:'',PHYSICAL:'',USE_TRANSMISSION:''}:{STANDARD:'',PHYSICAL:''},[frame])
   const wall=useMemo(()=>model.getObjectByName('glass_hollow_wall'),[model])
   const optics=useMemo<MeshPhysicalMaterial['onBeforeCompile']>(()=>shader=>{
-    if(frame)Object.assign(shader.uniforms,{transmission:{value:1},transmissionSamplerMap:frame.sampler,transmissionSamplerSize:{value:frame.size},thickness:{value:.005},attenuationColor:{value:new Color('#f0f6f2')},attenuationDistance:{value:.8}})
+    if(frame)Object.assign(shader.uniforms,{transmission:{value:1},transmissionSamplerMap:frame.sampler,transmissionSamplerSize:{value:frame.size},flowerGlassRegion:{value:frame.region},thickness:{value:.005},attenuationColor:{value:new Color('#f0f6f2')},attenuationDistance:{value:.8}})
     shader.uniforms.liquidPlane={value:waterPlane??new Vector4(0,1,0,1)}
     const localVaryings='varying vec3 tumblerPoint;\nvarying vec3 tumblerEye;\n'
     shader.vertexShader=localVaryings+shader.vertexShader.replace('#include <begin_vertex>',
@@ -35,9 +35,13 @@ export default function PropGlass({model,waterPlane}:{model:Object3D;waterPlane?
         return exp2(-sharpness*t*t/max(.0001,t*t+r*r));
       }
     `
+    const refractionSamples=frame?ShaderChunk.transmission_pars_fragment
+      .replace('uniform sampler2D transmissionSamplerMap;','uniform sampler2D transmissionSamplerMap; uniform vec4 flowerGlassRegion;')
+      .replace('transmissionSamplerMap, fragCoord.xy, lod','transmissionSamplerMap, (fragCoord.xy-flowerGlassRegion.xy)/flowerGlassRegion.zw, lod'):
+      ShaderChunk.transmission_pars_fragment
     shader.fragmentShader=localVaryings+'uniform vec4 liquidPlane;\n'+rimLighting+shader.fragmentShader
       .replace('#include <transmission_pars_fragment>',`
-        #include <transmission_pars_fragment>
+        ${refractionSamples}
         #ifdef USE_TRANSMISSION
         vec3 tumblerSceneSample(vec3 localExit) {
           vec4 clip = projectionMatrix*viewMatrix*modelMatrix*vec4(localExit*${GLASS_LIP.scale},1.0);
