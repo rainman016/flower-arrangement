@@ -1,6 +1,6 @@
 import {installInstanceVisibility} from './instance-visibility'
 import {runtimeMark} from '../services/runtime-timing'
-import {useEffect,useMemo,useRef} from 'react'
+import {useEffect,useMemo} from 'react'
 import {useFrame,useThree} from '@react-three/fiber'
 import {Mesh} from 'three'
 import type {PreparedNature as Prepared} from '../services/prepared-nature'
@@ -9,9 +9,10 @@ import {terrainSampler} from './terrain-height'
 import {creekBankHeight} from './CreekBank'
 import {canopyLight} from './CanopyLight'
 import {bambooVista} from './BambooVista'
+import {useEnvironmentMotion} from './use-environment-motion'
 
 export default function PreparedNature({prepared}:{prepared:Prepared}){
-  const {camera,gl,invalidate}=useThree(),active=useRef(false)
+  const camera=useThree(s=>s.camera),active=useEnvironmentMotion()
   const scene=useMemo(()=>{
     runtimeMark('nature-assemble-start')
     const root=prepared.root.clone(true),clock=prepared.clock
@@ -36,18 +37,6 @@ export default function PreparedNature({prepared}:{prepared:Prepared}){
     runtimeMark('nature-assemble-ready')
     return {root,water,openings,vista}
   },[prepared,camera])
-  useEffect(()=>{
-    const preference=matchMedia('(prefers-reduced-motion: reduce)');let timer:ReturnType<typeof setInterval>|undefined
-    const sync=()=>{
-      if(timer)clearInterval(timer)
-      active.current=!preference.matches&&!document.hidden
-      gl.domElement.dataset.environmentMotion=active.current?'running':preference.matches?'reduced':'paused'
-      if(active.current)timer=setInterval(invalidate,1000/30)
-      invalidate()
-    }
-    sync();preference.addEventListener('change',sync);document.addEventListener('visibilitychange',sync)
-    return()=>{if(timer)clearInterval(timer);preference.removeEventListener('change',sync);document.removeEventListener('visibilitychange',sync)}
-  },[gl,invalidate])
   useEffect(()=>()=>{scene.water?.dispose();scene.water?.geometry.dispose();scene.openings?.dispose();scene.vista?.dispose()},[scene])
   useFrame((_,delta)=>{if(active.current)prepared.clock.value+=Math.min(.1,delta);scene.root.userData.renderedFrames++})
   return <primitive object={scene.root}/>

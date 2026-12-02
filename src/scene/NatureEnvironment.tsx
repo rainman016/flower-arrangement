@@ -1,6 +1,7 @@
 import {selectWoodlandDistance} from './woodland-distance'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
+import {useEnvironmentMotion} from './use-environment-motion'
 import { ShaderChunk } from 'three'
 import { Color, DoubleSide, Frustum, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, RGBADepthPacking, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Camera } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -318,7 +319,7 @@ function RainRipples({time,eave,span,heightAt}:{time:Time;eave:Vector3;span:numb
 }
 
 export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,distance}:{model:Pick<GLTF,'scene'>;kit:Pick<GLTF,'scene'>;sceneId:SceneId;floor:Texture;bankAtlas?:Texture;distance?:import('three').Group}){
-  const {gl,camera,invalidate}=useThree(),time=useMemo<Time>(()=>({value:0}),[model]),active=useRef(false)
+  const {gl,camera}=useThree(),time=useMemo<Time>(()=>({value:0}),[model]),active=useEnvironmentMotion()
   const nature=useMemo(()=>{
     if(bankAtlas)bankAtlas.anisotropy=Math.min(8,gl.capabilities.getMaxAnisotropy())
     const root=model.scene.clone(true),owned:Material[]=[],instancesOwned:InstancedMesh[]=[]
@@ -994,19 +995,6 @@ export default function NatureEnvironment({model,kit,sceneId,floor,bankAtlas,dis
   useEffect(()=>()=>{nature.farLeaves.forEach((lod,source)=>{if(lod!==source)lod.dispose()})},[nature])
   useEffect(()=>()=>{nature.bambooGround?.dispose();nature.releaseBambooOuter?.();nature.releaseBambooCanopy?.();nature.bambooBank?.dispose()},[nature])
   useEffect(()=>()=>{nature.releaseHorizon?.();nature.vista?.dispose()},[nature])
-  useEffect(()=>{
-    const preference=matchMedia('(prefers-reduced-motion: reduce)')
-    let timer:ReturnType<typeof setInterval>|undefined
-    const sync=()=>{
-      if(timer)clearInterval(timer)
-      active.current=!preference.matches&&document.visibilityState!=='hidden'
-      gl.domElement.dataset.environmentMotion=active.current?'running':preference.matches?'reduced':'paused'
-      if(active.current)timer=setInterval(invalidate,1000/30)
-      invalidate()
-    }
-    sync();preference.addEventListener('change',sync);document.addEventListener('visibilitychange',sync)
-    return()=>{if(timer)clearInterval(timer);active.current=false;preference.removeEventListener('change',sync);document.removeEventListener('visibilitychange',sync)}
-  },[gl,invalidate])
   useFrame((_,delta)=>{
     nature.root.userData.renderedFrames++
     if(active.current)time.value+=Math.min(delta,.1)
