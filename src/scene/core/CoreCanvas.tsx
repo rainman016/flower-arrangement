@@ -201,7 +201,7 @@ const workingTableDepth = (DESK.front - DESK.back) / (WOOD_FRONT - DESK.back)
 function Tools({assets,world}:{assets:SceneAssets;world:CoreWorld}) {
   const scissorsHeld=useCoreStore(s=>s.scissors),serial=useCoreStore(s=>s.serial),work=useCoreStore(s=>s.history.present),epoch=useCoreStore(s=>s.epoch)
   const cutting=useCoreStore(s=>s.ritual?.stage==='trim'&&!!s.heldId&&s.scissors)
-  const {invalidate,size}=useThree()
+  const {invalidate,size,gl}=useThree()
   const liquid=useMemo(()=>new CupLiquid(),[])
   useEffect(()=>()=>liquid.dispose(),[liquid])
   const models=useMemo(()=>{
@@ -210,6 +210,7 @@ function Tools({assets,world}:{assets:SceneAssets;world:CoreWorld}) {
   },[assets])
   useLayoutEffect(()=>{
     const originals=new Map<Mesh,MeshPhysicalMaterial>(),wood=new Map<MeshPhysicalMaterial,MeshPhysicalMaterial>()
+    const anisotropy=Math.min(12,gl.capabilities.getMaxAnisotropy())
     for(const root of [models.table,models.tray]){
       root.traverse(node=>{
         if(!(node instanceof Mesh)||!(node.material instanceof MeshPhysicalMaterial))return
@@ -217,6 +218,10 @@ function Tools({assets,world}:{assets:SceneAssets;world:CoreWorld}) {
         let finish=wood.get(original)
         if(!finish){
           finish=original.clone()
+          if(finish.map&&finish.map.anisotropy<anisotropy){
+            finish.map.anisotropy=anisotropy
+            finish.map.needsUpdate=true
+          }
           const [r,g,b]=assets.sceneId==='bamboo'?[.78,.86,.80]:[.83,.85,.72]
           finish.color.r*=r;finish.color.g*=g;finish.color.b*=b
           finish.clearcoat=.025;finish.clearcoatRoughness=.64
@@ -238,7 +243,7 @@ function Tools({assets,world}:{assets:SceneAssets;world:CoreWorld}) {
       originals.forEach((material,mesh)=>{mesh.material=material})
       wood.forEach(material=>material.dispose())
     }
-  },[assets.sceneId,models])
+  },[assets.sceneId,models,gl])
   const supportRef=useRef<Group>(null)
   const minStandbyY=useMemo(()=>{
     const bounds=localBounds(models.scissors),v=new Vector3()

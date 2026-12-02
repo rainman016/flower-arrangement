@@ -8,7 +8,7 @@ import { gpuArguments, verifyGpu } from './browser-gpu.mjs'
 import { deskMouseTargets, visibleDeskPoint } from './desk-mouse-targets.mjs'
 
 const folder = resolve(process.env.FLOWER_DELIVERY || '../../art/deliverables/resting-sharpness-review')
-const output = resolve(folder, 'validation/resting-sharpness')
+const output = resolve(process.env.FLOWER_VALIDATION || resolve(folder, 'validation/resting-sharpness'))
 const play = resolve(folder, 'play.html')
 const build = JSON.parse(await readFile(resolve(folder, 'build.json'), 'utf8'))
 const fingerprint = createHash('sha256').update(await readFile(play)).digest('hex')

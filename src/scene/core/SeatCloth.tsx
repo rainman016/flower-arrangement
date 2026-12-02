@@ -1,4 +1,5 @@
-import { useLoader } from '@react-three/fiber'
+import { useLayoutEffect } from 'react'
+import { useLoader, useThree } from '@react-three/fiber'
 import { Shape, SRGBColorSpace, TextureLoader } from 'three'
 import { DESK } from '../../game/desk-layout'
 import seatMat from './seat-mat.webp?inline'
@@ -8,7 +9,6 @@ useLoader.preload(TextureLoader, seatMat)
 export function useSeatClothTexture(){
   const nap = useLoader(TextureLoader, seatMat)
   nap.colorSpace = SRGBColorSpace
-  nap.anisotropy = 4
   return nap
 }
 
@@ -30,6 +30,14 @@ outline.quadraticCurveTo(0, 0, rx, 0)
 
 export function SeatCloth() {
   const nap = useSeatClothTexture()
+  const gl = useThree(state => state.gl)
+  useLayoutEffect(() => {
+    const anisotropy = Math.min(12, gl.capabilities.getMaxAnisotropy())
+    if (nap.anisotropy < anisotropy) {
+      nap.anisotropy = anisotropy
+      nap.needsUpdate = true
+    }
+  }, [gl, nap])
   return <mesh name="seat-mat" position={[-width / 2, DESK.top + .00008, front]}
     rotation={[-Math.PI / 2, 0, 0]} scale={[width, depth, 1]} receiveShadow>
     <shapeGeometry args={[outline, 4]} />

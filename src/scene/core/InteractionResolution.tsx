@@ -1,21 +1,23 @@
 import {ResolutionChange} from './ResolutionChange'
 import { useCallback, useContext, useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Matrix4 } from 'three'
+import { Matrix4, Vector3 } from 'three'
+import { DESK } from '../../game/desk-layout'
 import { useCoreStore } from '../../state/core-store'
 import { lowWoodlandQuality, qualityChoice, startingPixelRatio } from '../render-quality'
 import type { CoreWorld } from './CoreCanvas'
 
 const quietMs=450
 const canSharpenAtRest=lowWoodlandQuality&&qualityChoice!=='low'
+const deskPixelBudget=2600000
 
 export function InteractionResolution({world}:{world:CoreWorld}){
   const {size,setDpr,gl,scene,invalidate}=useThree(),notifyResolution=useContext(ResolutionChange)
   const budget=useRef({
-    lastInput:0,lastChange:0,pressed:false,interactiveRatio:1,ceiling:1,quietRatio:1,
+    lastInput:0,lastChange:0,pressed:false,interactiveRatio:1,ceiling:1,quietRatio:1,deskRatio:1,
     seconds:0,frames:0,overBudget:0,slowStreak:0,fast:0,cooldown:0,
     calibration:undefined as object|undefined,timer:undefined as ReturnType<typeof setTimeout>|undefined,
-    cameraWorld:new Matrix4(),projection:new Matrix4(),
+    cameraWorld:new Matrix4(),projection:new Matrix4(),deskOnScreen:new Vector3(),
     resting:{active:false,ratio:1,width:0,height:0,ambientInterval:0},
   })
   const setRatio=useCallback((ratio:number)=>{
@@ -45,6 +47,7 @@ export function InteractionResolution({world}:{world:CoreWorld}){
   useEffect(()=>{
     const state=budget.current
     state.quietRatio=startingPixelRatio(size.width,size.height,window.devicePixelRatio)
+    state.deskRatio=Math.max(state.quietRatio,Math.min(1.35,Math.sqrt(deskPixelBudget/Math.max(1,size.width*size.height))))
     state.ceiling=Math.min(state.quietRatio,scene.userData.runtimeCalibration?Math.sqrt(scene.userData.runtimeCalibration.pixels/(size.width*size.height)):Infinity)
     state.seconds=0;state.frames=0;state.overBudget=0;state.slowStreak=0;state.fast=0
     state.lastChange=performance.now();state.cooldown=state.lastChange+1000
@@ -130,11 +133,14 @@ export function InteractionResolution({world}:{world:CoreWorld}){
     const moving=world.stroke||world.pouring||(now-b.lastInput<Math.max(130,delta*1200)&&(b.pressed||world.active||world.marker?.visible))
     if(canSharpenAtRest&&!moving&&!b.pressed&&!b.resting.active){
       if(now-b.lastChange>=quietMs){
+        const desk=b.deskOnScreen.set(0,DESK.top,(DESK.front+DESK.back)/2).project(camera)
+        const deskInView=desk.z>-1&&desk.z<1&&Math.abs(desk.x)<.86&&Math.abs(desk.y)<.94
+        const ratio=deskInView?b.deskRatio:b.quietRatio
         b.resting.active=true
-        b.resting.ratio=b.quietRatio
+        b.resting.ratio=ratio
         // Repaint ambient movement less often while displaying more pixels.
-        b.resting.ambientInterval=b.quietRatio>b.interactiveRatio*1.15?125:0
-        setRatio(b.quietRatio)
+        b.resting.ambientInterval=ratio>b.interactiveRatio*1.15?125:0
+        setRatio(ratio)
         b.resting.width=gl.domElement.width;b.resting.height=gl.domElement.height
       }else wakeAfterQuiet(now)
     }
