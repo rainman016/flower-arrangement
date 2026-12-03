@@ -347,6 +347,7 @@ try{
       return {cx:(box.left+box.right)/2,cy:(box.top+box.bottom)/2,height:(box.top-box.bottom)/2,...box}
     },flowerId)
     const actionBox=label=>page.getByRole('button',{name:label,exact:true}).boundingBox()
+    const deskFlowerAction=page.locator('.desk-flower-trigger')
     const stays=(before,after)=>before&&after&&Math.abs(before.x-after.x)<1&&Math.abs(before.y-after.y)<1
     const takeDeskFlower=async flowerId=>{
       const grip=await visibleDeskPoint(page,flowerId,'part-stem')
@@ -356,6 +357,7 @@ try{
     }
     verify('空手时不显示赏花或移动按钮',await page.getByRole('button',{name:'赏花',exact:true}).count()===0&&await page.getByRole('button',{name:'移动花材',exact:true}).count()===0)
     await takeDeskFlower(f.id)
+    const observeDesk=await deskFlowerAction.boundingBox()
     await button('赏花');await wait(700)
     verify('赏花拿近',(await read()).held===f.id)
     if(id==='bamboo')await page.screenshot({path:resolve(dir,'flower-close.png')})
@@ -403,10 +405,12 @@ try{
     const beforeMove=(await read()).history.present
     const moveGrip=await visibleDeskPoint(page,f.id,'part-stem')
     assert.ok(moveGrip,'移动花材前能点到桌面花枝')
-    const [moveTarget]=await deskMouseTargets(page,f.id,moveGrip,[[-.24,.18]],true)
+    const [moveTarget]=await deskMouseTargets(page,f.id,moveGrip,[[.18,.18]],true)
     verify('默认移动不拿剪、不打开剪口',!(await read()).tool)
     await click(moveGrip)
     await page.waitForFunction(id=>window.__coreInspect.world.active?.kind==='carry'&&window.__coreInspect.world.active.id===id,f.id)
+    const trimDesk=await deskFlowerAction.boundingBox()
+    verify('持花时裁剪和赏花共用桌面按钮位置及尺寸',stays(observeDesk,trimDesk)&&Math.abs(observeDesk.width-trimDesk.width)<1&&Math.abs(observeDesk.height-trimDesk.height)<1)
     await page.mouse.move(moveTarget.x,moveTarget.y,{steps:8})
     if(id==='bamboo')await page.screenshot({path:resolve(dir,'trim-move.png')})
     await click(moveTarget)
@@ -446,7 +450,7 @@ try{
       const tip=await pos(grass.id,[0,grass.length,0])
       await drag(tip,{x:tip.x+35,y:tip.y+15})
       await aim(pos('scissors',[0,-.0014,-.005]))
-      verify('悬停桌上花剪时左侧裁剪按钮有提示',await page.locator('.desk-trim-trigger').evaluate(n=>n.hasAttribute('data-near')))
+      verify('悬停桌上花剪时近看工具条的裁剪按钮有提示',await page.locator('.desk-trim-actions .desk-trim-trigger').evaluate(n=>n.hasAttribute('data-near')))
       await button('裁剪');await wait(650)
       const turned=await dimensions(grass.id),shears=await pos('scissors',[0,-.0014,-.005])
       verify('草穗转向与拿剪后仍居中，剪在右侧',Math.abs(turned.cx)<.06&&Math.abs(turned.cy+.08)<.07&&shears.x>1182*.62)

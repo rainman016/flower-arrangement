@@ -55,16 +55,14 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
   useEffect(()=>{if(assets?.sceneId!==sceneId)load()},[assets?.sceneId,sceneId,load])
   const onReady=useCallback(()=>setReady(true),[]),onWorld=useCallback((value:CoreWorld)=>{world.current=value},[]),onExport=useCallback((fn:(wish?:string)=>void)=>{capture.current=fn},[])
   const cancel=()=>{g.previewInsert(null);if(useCoreStore.getState().pourPhase==='flow')world.current?.pourAction?.('stop');world.current?.abortRitual?.();world.current?.cancel();setCut(false)}
-  const inspectFlower=(withScissors:boolean)=>{
+  const inspectDeskFlower=()=>{
     const s=useCoreStore.getState()
-    if(withScissors&&s.scissors){cancel();s.parkScissors();return}
     const id=s.carriedFlowerId
-    if(withScissors&&!id&&s.heldId){s.takeScissors();return}
     if(!id)return
     cancel()
     s.setDeskMoving(false)
     s.select(id)
-    if(withScissors)s.takeScissors()
+    if(s.ritual?.stage==='trim')s.takeScissors()
   }
   const travel=(direction:'undo'|'redo')=>{
     const s=useCoreStore.getState()
@@ -153,10 +151,7 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
       {g.pourPhase==='ready'&&<Button size="sm" variant="ghost" onClick={()=>world.current?.pourAction?.('cancel')}>返回桌面</Button>}
       {g.pourPhase==='paused'&&<><Button size="sm" variant="secondary" onClick={()=>world.current?.pourAction?.('retry')}>重新倒水</Button><Button size="sm" variant="secondary" onClick={()=>world.current?.pourAction?.('finish')}>完成倒水</Button></>}
     </div>}
-    {ritual&&<RitualGuide trimCuttings={cuttingActions} onObserve={()=>inspectFlower(false)} flowerTools={ritual.stage==='trim'&&!g.blocked&&(g.carriedFlowerId||g.heldId)&&
-      <Button className="desk-trim-trigger" disabled={!ready} aria-pressed={g.scissors} onClick={()=>inspectFlower(true)}>
-        <Scissors aria-hidden="true"/>{g.scissors?'收剪':'裁剪'}
-      </Button>} onTidy={()=>{world.current?.gatherPieces?.(true);g.updateRitual({line:1})}} library={ritual.stage==='materials'?<FlowerLibrary destination="cup" disabled={!ready||!!g.blocked} onOpen={cancel} preview={choice=>world.current?.sampleFlower?.(choice)}/>:<button disabled title="开新花席时可重新选取">本席花材已定</button>} ready={ready&&!switching&&assets?.sceneId===sceneId&&!error} onScene={chooseScene} onExport={wish=>capture.current(wish)}/>}
+    {ritual&&<RitualGuide trimCuttings={cuttingActions} onDeskFlowerAction={inspectDeskFlower} onTidy={()=>{world.current?.gatherPieces?.(true);g.updateRitual({line:1})}} library={ritual.stage==='materials'?<FlowerLibrary destination="cup" disabled={!ready||!!g.blocked} onOpen={cancel} preview={choice=>world.current?.sampleFlower?.(choice)}/>:<button disabled title="开新花席时可重新选取">本席花材已定</button>} ready={ready&&!switching&&assets?.sceneId===sceneId&&!error} onScene={chooseScene} onExport={wish=>capture.current(wish)}/>}
     {!ritual&&<header className="core-heading"><span className="core-brand">一席花</span><h1>{g.scissors?'有所取舍，也可以保留原样。':g.heldId?'拿近一点，看见花的姿态。':inserted?'顺着花的方向，慢慢安放。':'拿起一枝，慢慢看。'}</h1><p role="status" aria-live="polite">{g.message}</p>{g.storageError&&<small>进度暂未保存，请保持页面打开。</small>}</header>}
     {(interactive||ritual?.stage==='bless')&&<nav className="core-utilities" aria-label="便捷操作">
       {ritual&&<RitualSoundButton/>}
@@ -187,6 +182,9 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
           {!ritual&&<Button variant="ghost" aria-label="拿起花剪" onClick={()=>{cancel();g.takeScissors()}}><Scissors/>花剪</Button>}
         </>}
         {g.heldId&&ritual?.stage==='trim'&&<div className="desk-trim-actions">
+          <Button variant="ghost" className="desk-trim-trigger" aria-pressed={g.scissors} onClick={()=>{
+            if(g.scissors){cancel();g.parkScissors()}else g.takeScissors()
+          }}>{g.scissors?'收剪':'裁剪'}</Button>
           {g.scissors&&<Button variant="ghost" onClick={()=>{setCut(!cut);if(cut)cancel()}}>选剪口</Button>}
           <Button variant="ghost" aria-label="整枝放到桌边" onClick={()=>world.current?.sideFlower?.()}>放到桌边</Button>
         </div>}

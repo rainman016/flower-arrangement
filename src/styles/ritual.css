@@ -314,18 +314,17 @@
   top: max(env(safe-area-inset-top), clamp(36px, 6dvh, 66px));
   transform: translateX(-50%);
 }
-.ritual-heading .ritual-actions > .desk-trim-trigger { background: #334f40; color: #fff9ec; }
 .desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
-.desk-observe-trigger {
+.desk-flower-trigger {
   position: absolute; z-index: 3; left: 29.25%; top: 80.3%;
   transform: translate(-50%, -50%);
   min-width: 116px; min-height: 46px; padding-inline: 18px;
   font-size: 16px; border: 1px solid #c8ceba; border-radius: 8px;
   color: #fff9ec; background: #334f40; box-shadow: 0 2px 8px #19251d55;
 }
-.desk-observe-trigger:hover { background: #405f4e; }
+.desk-flower-trigger:hover { background: #405f4e; }
 @media (max-width: 680px) {
-  .desk-observe-trigger {
+  .desk-flower-trigger {
     left: max(12px, env(safe-area-inset-left)); transform: translateY(-50%);
     min-width: 96px; padding-inline: 12px; font-size: 14px;
   }
