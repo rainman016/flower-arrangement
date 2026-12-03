@@ -143,7 +143,7 @@ function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
     const state=useCoreStore.getState(),id=state.heldId,stage=state.ritual?.stage
     const pour=stage==='prepare'&&state.pourPhase!=='carry'
     const subject=(state.vaseFocus||pour)?world.vase:id?world.flowers.get(id):undefined
-    const deskStage=stage==='prepare'||stage==='trim'&&state.trimMoving||stage==='arrange'&&state.ritual?.arranging
+    const deskStage=stage==='prepare'||state.deskMoving||stage==='arrange'&&state.ritual?.arranging
     if(scene.userData.frameTransmission&&scene.userData.runtimeTimings?.ready&&!state.vaseFocus&&!pour&&deskStage){
       const now=performance.now(),calibration=scene.userData.runtimeCalibration
       const deskRatio=startingPixelRatio(width,height,window.devicePixelRatio)

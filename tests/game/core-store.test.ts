@@ -20,6 +20,28 @@ beforeEach(()=>{
 })
 afterEach(()=>vi.unstubAllGlobals())
 
+describe('赏花和修剪默认拿放',()=>{
+  it.each(['observe','trim'] as const)('%s 进入、放回和恢复存档时均回到移动模式',stage=>{
+    state().updateRitual({stage})
+    const flower=state().history.present.flowers.find(f=>f.location!=='vase')!
+    expect(state().deskMoving).toBe(true)
+    state().select(flower.id)
+    state().takeScissors()
+    expect(state()).toMatchObject({heldId:null,scissors:false})
+
+    state().setDeskMoving(false)
+    state().select(flower.id)
+    expect(state().heldId).toBe(flower.id)
+    state().putDown()
+    expect(state()).toMatchObject({deskMoving:true,heldId:null,scissors:false})
+
+    useCoreStore.setState(useCoreStore.getInitialState(),true)
+    state().openJourney()
+    expect(state().ritual?.stage).toBe(stage)
+    expect(state()).toMatchObject({deskMoving:true,heldId:null,scissors:false})
+  })
+})
+
 describe('收尾后重新整理作品',()=>{
   it.each([0,1])('整理进度为 %i 时，取出唯一一枝后仍可重新插回',line=>{
     state().updateRitual({line})

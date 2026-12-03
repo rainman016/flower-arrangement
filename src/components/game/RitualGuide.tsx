@@ -3,7 +3,7 @@ import { Button } from '../ui/button'
 import { Dialog,DialogContent,DialogTitle,DialogDescription } from '../ui/dialog'
 import { CHAPTERS } from '../../content/chapters'
 import { VASE_START, SHEARS_START } from '../../game/desk-layout'
-import { SCENES, hasCuts } from '../../content/catalog'
+import { SCENES } from '../../content/catalog'
 import source from '../../content/ritual-source.json'
 import { useCoreStore } from '../../state/core-store'
 import { soundscape } from '../../services/soundscape'
@@ -12,7 +12,7 @@ import type { SceneId } from '../../game/types'
 
 const opening=source.opening
 const closing=source.closing
-export default function RitualGuide({ready,onScene,onExport,library,onTidy,trimTools,trimCuttings}:{trimTools?:import('react').ReactNode;trimCuttings?:import('react').ReactNode;onTidy:()=>void;library?:import('react').ReactNode;ready:boolean;onScene:(id:SceneId)=>void;onExport:(wish?:string)=>void}){
+export default function RitualGuide({ready,onScene,onExport,library,onTidy,onObserve,flowerTools,trimCuttings}:{flowerTools?:import('react').ReactNode;trimCuttings?:import('react').ReactNode;onObserve:()=>void;onTidy:()=>void;library?:import('react').ReactNode;ready:boolean;onScene:(id:SceneId)=>void;onExport:(wish?:string)=>void}){
   const g=useCoreStore(),ritual=g.ritual!,{stage,line,wish,sceneId}=ritual,work=g.history.present
   const [reset,setReset]=useState(false),[include,setInclude]=useState(true),[confirmSkip,setConfirmSkip]=useState(false)
   const [writing,setWriting]=useState(false),audio=useSyncExternalStore(soundscape.subscribe,soundscape.getSnapshot)
@@ -43,10 +43,6 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,trimT
   if(stage==='opening'||stage==='return')return <section className="ritual-reading"><div><div className="ritual-lines"><small>{stage==='opening'?'调 心':'回 到 当 下'}</small><p key={stage+line} style={{animationDuration:Math.max(5200,(text[line]?.length??0)*275)+'ms'}}>{text[line]}</p></div>
     <div className="reading-controls"><Button className="reading-enter" onClick={()=>go(stage==='opening'?'materials':'done')}>{stage==='opening'?'准备花材':'看作品'}</Button><div className="ritual-links"><button onClick={advance}>下一段</button><button onClick={()=>g.updateRitual({line:0})}>重读</button></div></div></div></section>
   const bottled=work.flowers.some(f=>f.location==='vase'),pouring=g.pourPhase==='flow',paused=g.pourPhase==='paused'
-  const observe=()=>{
-    const f=work.flowers.find(f=>f.id===g.selectedId&&f.location!=='vase')??work.flowers.find(f=>f.location!=='vase')
-    if(f)g.select(f.id)
-  }
   function cue():string{
     const flowersInCup=work.flowers.some(f=>f.location==='cup')
     switch(stage){
@@ -73,11 +69,12 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,trimT
         return '轻点玻璃杯拿起，对准花瓶后点「开始倒水」。'
       }
       case 'observe':
+        if(g.deskMoving)return '点花枝拿起，再点桌面放下。想拿近看时，点左侧赏花按钮。'
         if(g.heldId)return '轻拖转动花枝，看一看花、叶和茎，赏完点「放回」。'
         return ritual!.observed?'可以再赏一枝，或点「看好了，开始修剪」。':'轻点一枝花，拿到眼前慢慢看。'
       case 'trim':
-        if(g.trimMoving)return '点花枝拿起，移到桌面想放的位置，再点一下放下。'
-        if(!g.heldId)return work.flowers.some(hasCuts)?'可以再选一枝，或进入第四式。':'轻点花枝拿近看看，也可以保留原样。'
+        if(g.deskMoving)return '点花枝拿起，再点桌面放下。想剪时，拿起一枝再点左侧「裁剪」。'
+        if(!g.heldId)return '点一枝花拿近，再点左侧「裁剪」。'
         if(!g.scissors)return '可拖动花枝转个角度，点「裁剪」开始选剪口。'
         if(g.message.includes('再点一次'))return '再点一次预览位置，剪下这一节。'
         if(g.message.includes('点击剪下')||g.message.includes('点这一节'))return '看清金色预览，轻点剪下这一节。'
@@ -110,8 +107,9 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,trimT
       {g.storageError&&<small>当前浏览器无法保存进度，请先保存作品图片。</small>}
     </div>
     {!g.vaseFocus&&!pouring&&!paused&&<div className="ritual-actions">
+    {flowerTools}
     {stage==='prepare'&&<><Button onClick={()=>work.vaseMl?go('observe'):setConfirmSkip(true)}>完成备席</Button>{library}<button onClick={()=>setReset(true)}>重新备席</button></>}
-    {stage==='observe'&&<><Button disabled={!work.flowers.some(f=>f.location!=='vase')} onClick={observe}>{ritual.observed?'重新赏花':'开始赏花'}</Button><button onClick={()=>go('trim')}>看好了，开始修剪</button></>}
+    {stage==='observe'&&<><Button disabled={!ready||!work.flowers.some(f=>f.location!=='vase')} onClick={onObserve}>{ritual.observed?'重新赏花':'开始赏花'}</Button><button onClick={()=>go('trim')}>看好了，开始修剪</button></>}
     {stage==='trim'&&<Button onClick={()=>go('arrange')}>进入第四式</Button>}
     {stage==='arrange'&&<>{!ritual.arranging&&<Button onClick={()=>g.updateRitual({arranging:true})}>插花</Button>}{bottled&&!g.heldId&&!g.carriedProp&&!g.insertPreview&&<button className="finish-arrangement" onClick={()=>go('tidy')}>插好了</button>}{library}<button onClick={()=>go('trim')}>返回第三式</button></>}
     {stage==='tidy'&&(line?<Button onClick={()=>go('bless')}>开始祝愿</Button>:<Button onClick={onTidy}>收好花席</Button>)}
@@ -127,7 +125,7 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,trimT
 
 
     </header>
-    {!(stage==='prepare'&&g.cupHeld)&&!g.vaseFocus&&<div className={'ritual-step-cue ritual-feedback'+(stage==='trim'?' trim-workspace':'')}><p role="status" aria-label="当前步骤" key={pouring?'pour':'guide'} data-water-note={pouring?'':undefined}>{detail}</p>{stage==='trim'&&trimTools}</div>}
+    {!(stage==='prepare'&&g.cupHeld)&&!g.vaseFocus&&<div className={'ritual-step-cue ritual-feedback'+(stage==='trim'?' trim-workspace':'')}><p role="status" aria-label="当前步骤" key={pouring?'pour':'guide'} data-water-note={pouring?'':undefined}>{detail}</p></div>}
     <Dialog open={reset} onOpenChange={setReset}><DialogContent><DialogTitle>重新备席？</DialogTitle><DialogDescription>本式的水量、花材和器物会回到入席时的摆放。仍在当前场景，可以撤销。</DialogDescription><Button onClick={()=>{setReset(false);g.restartPreparation()}}>确认重新备席</Button><button onClick={()=>setReset(false)}>继续当前花席</button></DialogContent></Dialog>
     <Dialog open={confirmSkip} onOpenChange={setConfirmSkip}><DialogContent><DialogTitle>还未给花器注水</DialogTitle><DialogDescription>可以继续备席，也可以先去赏花。</DialogDescription><Button onClick={()=>setConfirmSkip(false)}>继续备席</Button><button onClick={()=>go('observe')}>略过注水</button></DialogContent></Dialog></>
 }

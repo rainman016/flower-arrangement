@@ -383,7 +383,7 @@ export default function CoreControls({world,kit}:{world:CoreWorld;kit:Object3D})
       cast(e.clientX,e.clientY)
       const armed=trimMode()
       const current=useCoreStore.getState()
-      if(current.trimMoving||current.insertPreview||current.ritual?.stage==='arrange'&&!current.ritual.arranging)return
+      if(current.deskMoving||current.insertPreview||current.ritual?.stage==='arrange'&&!current.ritual.arranging)return
       canvas.title=''
       let hit=pick()
       if(current.vaseFocus&&(!hit?.id||!['flower','grip'].includes(hit.kind))){

@@ -43,6 +43,7 @@ const overflowPath=new CatmullRomCurve3([new Vector3(),new Vector3(.003,-.003,.0
 export type CoreWorld={
   pieces:Map<string,Group>;cancelPiece?:()=>boolean;gatherPieces?:(tidy?:boolean)=>void;sideFlower?:()=>void
   sampleFlower?:(choice:import('../../game/types').MaterialChoice)=>string|undefined
+  takeFlower?:(id:string)=>void
   vaseViewAngle?:number; portraits?:()=>Partial<Record<FlowerKind,string>>
   overflow:Mesh|null; pickFlower?:(e:PointerEvent)=>{id:string;point:Vector3}|undefined; cup:Group|null; water:Mesh|null; cupWater:CupLiquid|null; stream:Mesh|null; previewMl:number; pouring:boolean; abortRitual?:()=>boolean; takeCup?:()=>void; pourAction?:(action:'start'|'stop'|'cancel'|'retry'|'finish')=>void
   flowers:Map<string,Group>;scissors:Group|null;table:Object3D|null;tray:Object3D|null;vase:Group|null;ghost:Group|null;marker:Mesh|null
