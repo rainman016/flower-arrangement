@@ -314,19 +314,8 @@
   top: max(env(safe-area-inset-top), clamp(36px, 6dvh, 66px));
   transform: translateX(-50%);
 }
-.trim-command-group { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
-.ritual-heading .trim-command-group { display: grid; gap: 6px; margin: 0; }
-.ritual-heading .trim-command-group > button { width: 100%; justify-content: center; }
-.trim-command-group > button {
-  min-height: 44px; padding-inline: 14px; font-size: 14px;
-  border: 1px solid #d0c9b2; border-radius: 7px; pointer-events: auto;
-}
-.trim-command-group .trim-move-trigger { background: #f3e5c4; color: #263e30; }
-.trim-command-group .trim-move-trigger[aria-pressed="true"] { background: #fff1d0; border-color: #d7aa62; }
-.trim-command-group .desk-trim-trigger { background: #334f40; color: #fff9ec; }
-.trim-command-group .desk-trim-trigger[aria-pressed="true"] { background: #f4f2e6; color: #263e30; }
-.trim-command-group .desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
-.trim-command-group > button:focus-visible { outline: 2px solid #ffdf98; outline-offset: 2px; }
+.ritual-heading .ritual-actions > .desk-trim-trigger { background: #334f40; color: #fff9ec; }
+.desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
 .desk-observe-trigger {
   position: absolute; z-index: 3; left: 29.25%; top: 80.3%;
   transform: translate(-50%, -50%);
@@ -362,8 +351,6 @@
     left: min(128px, 31vw); right: max(14px, env(safe-area-inset-right));
     top: max(56px, calc(env(safe-area-inset-top) + 48px)); transform: none;
   }
-  .trim-command-group { flex-wrap: wrap; gap: 5px; }
-  .trim-command-group > button { padding-inline: 8px; font-size: 13px; }
 }
 .specimen-groups{display:flex;flex-wrap:wrap;gap:5px}.specimen-groups button{padding:6px 11px;border:1px solid #a0ad99;border-radius:16px;color:#384a38}.specimen-groups [aria-pressed=true]{background:#375440;color:#fff}
 .seat-selection{position:absolute;inset:0;display:grid;place-items:center;background:#15291ed1;color:#fff9e9;text-align:center;padding:18px;z-index:4}

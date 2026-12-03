@@ -474,7 +474,8 @@ export default function RitualControls({world}:{world:CoreWorld}){
       world.active=carrying.current?{kind:'carry',id:carrying.current.id}:null
       if(!carrying.current){
         sessionWater.current=null;world.pouring=false;world.previewMl=0
-        if(state().pourPhase!=='carry')useCoreStore.setState({pourPhase:'carry'})
+        const s=state()
+        if(s.pourPhase!=='carry'||s.carriedFlowerId)useCoreStore.setState({pourPhase:'carry',carriedFlowerId:null})
         recovery.current=null;hideLanding();canvas.style.cursor='default'}
       invalidate()
     }
@@ -507,9 +508,12 @@ export default function RitualControls({world}:{world:CoreWorld}){
       }else hand.root.position.y=height
       hand.root.updateMatrixWorld(true)
       world.active={kind:'carry',id:hand.id}
-      useCoreStore.setState({carriedProp:hand.id==='vase'||hand.id==='scissors'?hand.id:null})
+      const flower=!isTool(hand.id)
+      const deskMoving=state().deskMoving
+      useCoreStore.setState({carriedProp:hand.id==='vase'||hand.id==='scissors'?hand.id:null,
+        carriedFlowerId:flower&&deskMoving?hand.id:null})
       if(hand.id==='cup')state().holdCup(true)
-      else if(!isTool(hand.id)&&!state().deskMoving)state().select(hand.id)
+      else if(flower&&!deskMoving)state().select(hand.id)
       carryContents(world,hand.id);canvas.style.cursor='grabbing'
       state().tell(hand.id==='cup'?(pourHint()||'点花瓶倒水，点桌面放下。'):'已抬起。移向桌面任意位置，再点一下放下。')
     }
@@ -708,7 +712,12 @@ export default function RitualControls({world}:{world:CoreWorld}){
     canvas.addEventListener('pointercancel',abort,true);canvas.addEventListener('lostpointercapture',lost,true)
     window.addEventListener('blur',suspend);document.addEventListener('visibilitychange',visibility)
     const unsub=useCoreStore.subscribe((s,prev)=>{if(s.epoch!==prev.epoch||s.ritual?.stage!==prev.ritual?.stage){lift.current=null;carrying.current=null;endPress();restore()}invalidate()})
-    return()=>{stopOrbit();window.removeEventListener('pointermove',outsideCanvas,true);footprint?.removeFromParent();previewMaterial.dispose();canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',menu);unsub();world.pickFlower=undefined;world.abortRitual=undefined;world.pourAction=undefined;world.takeCup=undefined;world.takeFlower=undefined;canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move,true);canvas.removeEventListener('pointerup',upEvent,true);canvas.removeEventListener('pointercancel',abort,true);canvas.removeEventListener('lostpointercapture',lost,true);window.removeEventListener('blur',suspend);document.removeEventListener('visibilitychange',visibility)}
+    return()=>{
+      stopOrbit()
+      unsub()
+      if(state().carriedFlowerId)useCoreStore.setState({carriedFlowerId:null})
+      window.removeEventListener('pointermove',outsideCanvas,true);footprint?.removeFromParent();previewMaterial.dispose();canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',menu);world.pickFlower=undefined;world.abortRitual=undefined;world.pourAction=undefined;world.takeCup=undefined;world.takeFlower=undefined;canvas.removeEventListener('pointerdown',down,true);canvas.removeEventListener('pointermove',move,true);canvas.removeEventListener('pointerup',upEvent,true);canvas.removeEventListener('pointercancel',abort,true);canvas.removeEventListener('lostpointercapture',lost,true);window.removeEventListener('blur',suspend);document.removeEventListener('visibilitychange',visibility)
+    }
   },[world,gl,camera,invalidate,scene])
   return null
 }

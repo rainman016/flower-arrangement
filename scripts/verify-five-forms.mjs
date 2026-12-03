@@ -348,8 +348,15 @@ try{
     },flowerId)
     const actionBox=label=>page.getByRole('button',{name:label,exact:true}).boundingBox()
     const stays=(before,after)=>before&&after&&Math.abs(before.x-after.x)<1&&Math.abs(before.y-after.y)<1
-    if(id==='bamboo')await click(pos(f.id,[0,f.length,0]))
-    await button('开始赏花');await wait(700)
+    const takeDeskFlower=async flowerId=>{
+      const grip=await visibleDeskPoint(page,flowerId,'part-stem')
+      assert.ok(grip,'能点到桌面上的这一枝花')
+      await click(grip)
+      await page.waitForFunction(id=>window.__coreInspect.world.active?.kind==='carry'&&window.__coreInspect.world.active.id===id,flowerId)
+    }
+    verify('空手时不显示赏花或移动按钮',await page.getByRole('button',{name:'赏花',exact:true}).count()===0&&await page.getByRole('button',{name:'移动花材',exact:true}).count()===0)
+    await takeDeskFlower(f.id)
+    await button('赏花');await wait(700)
     verify('赏花拿近',(await read()).held===f.id)
     if(id==='bamboo')await page.screenshot({path:resolve(dir,'flower-close.png')})
     const close=await dimensions(),observeBar=await actionBox('放回')
@@ -389,11 +396,10 @@ try{
     await page.mouse.move(turnedHead.x,turnedHead.y);await page.mouse.wheel(0,-120);await wait(250)
     const zoomed=await dimensions(),afterZoomBar=await actionBox('放回')
     console.log(id,'观察缩放与按钮',rotated.height.toFixed(3),zoomed.height.toFixed(3),zoomed.cx.toFixed(3),observeBar,afterZoomBar)
-    verify('滚轮放大仍居中且赏花按钮停在原位',zoomed.height>rotated.height*1.015&&Math.abs(zoomed.cx)<.14&&stays(observeBar,afterZoomBar))
+    verify('滚轮放大仍居中且放回按钮停在原位',zoomed.height>rotated.height*1.015&&Math.abs(zoomed.cx)<.14&&stays(observeBar,afterZoomBar))
     await button('看好了，开始修剪');await checkRail();await wait(750)
     verify('转入修剪时花枝放回原位',!(await read()).held)
-    const moveBar=await actionBox('移动花材'),pageWidth=page.viewportSize().width
-    verify('移动花材按钮固定在左侧且默认开启',moveBar.height>=44&&moveBar.x+moveBar.width<pageWidth*.4&&await page.getByRole('button',{name:'移动花材',pressed:true}).isVisible())
+    verify('修剪式空手时不显示裁剪或移动按钮',await page.getByRole('button',{name:'裁剪',exact:true}).count()===0&&await page.getByRole('button',{name:'移动花材',exact:true}).count()===0)
     const beforeMove=(await read()).history.present
     const moveGrip=await visibleDeskPoint(page,f.id,'part-stem')
     assert.ok(moveGrip,'移动花材前能点到桌面花枝')
@@ -410,8 +416,6 @@ try{
     verify('在修剪阶段可移动整枝且保留长度',!moved.tool&&placed.location==='table'&&placed.length===f.length&&Math.hypot(placed.table[0]-original.table[0],placed.table[2]-original.table[2])>.06)
     await page.keyboard.press('Control+z')
     verify('一次撤销恢复花材原位',JSON.stringify((await read()).history.present)===JSON.stringify(beforeMove))
-    await button('裁剪')
-    await wait(450)
     const cutSpot=(id,at=.035)=>page.evaluate(({id,at})=>{
       const a=window.__coreInspect,root=a.world.flowers.get(id),mesh=root.getObjectByName('part-stem').children[0]
       const p=mesh.geometry.getAttribute('position'),v=new a.Vector3()
@@ -425,10 +429,10 @@ try{
     if(id==='bamboo'){
       await page.setViewportSize({width:1182,height:676});await wait(600)
       const grass=(await read()).history.present.flowers.find(f=>f.kind==='grass')
-      const grassSurface=await visibleDeskPoint(page,grass.id,'part-stem')
-      assert.ok(grassSurface,'visible surface of the resting grass stem')
-      await click(grassSurface)
+      await takeDeskFlower(grass.id)
+      await button('裁剪')
       await page.waitForFunction(id=>window.__coreInspect.read().held===id,grass.id)
+      await button('收剪')
       await wait(700)
       const bounds=await dimensions(grass.id)
       trimGrass={left:(1+bounds.left)*591,right:(1+bounds.right)*591,top:(1-bounds.top)*338,bottom:(1-bounds.bottom)*338}
@@ -481,7 +485,7 @@ try{
     if(id==='bamboo'){
       await click(pos('scissors',[0,-.0014,-.005]));await wait(250)
       verify('点桌上花剪不会自动进入裁剪',!(await read()).tool)
-      await click(pos(f.id,[0,f.length,0]))
+      await takeDeskFlower(f.id)
       await button('裁剪');await wait(450)
       const trimBar=await actionBox('收剪')
       await button('选剪口')
@@ -655,7 +659,7 @@ try{
       await button('完成备席');await button('略过注水')
       verify('允许略过备席且不代做动作',(await read()).history.present.vaseMl===0)
       await button('操作帮助');await button('拿起黄野菊')
-      await page.getByRole('button',{name:/^(开始|重新)赏花$/}).click()
+      await button('赏花')
       const painted=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
       await painted()
       const phone=await dimensions(),phoneBar=await actionBox('放回')

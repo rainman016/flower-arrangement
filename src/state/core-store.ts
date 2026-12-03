@@ -16,7 +16,7 @@ type CoreStore={
   ritual:Ritual|null; cupHeld:boolean; pourPhase:PourPhase; offering:number
   openJourney:()=>boolean; newJourney:(scene:SceneId)=>void; updateRitual:(patch:Partial<Ritual>)=>void; holdCup:(value:boolean)=>void
   history:History; selectedId:string|null; heldId:string|null; scissors:boolean; turn:Quat; mode:Mode
-  deskMoving:boolean; setDeskMoving:(moving:boolean)=>void
+  deskMoving:boolean; carriedFlowerId:string|null; setDeskMoving:(moving:boolean)=>void
   message:string; blocked:string|null; storageError:boolean; epoch:number; serial:number; lastCommand:Command|null
   select:(id:string)=>void; takeScissors:()=>void; parkScissors:()=>void; putDown:()=>void
   setTurn:(turn:Quat)=>void; setMode:(mode:Mode)=>void; tell:(text:string)=>void
@@ -66,7 +66,7 @@ export const useCoreStore=create<CoreStore>((set,get)=>{
       set({vaseFocus:on,selectedId:null,mode:'free',message:''})
     },
     saving:false,saveNotice:'',insertPreview:null,previewInsert:insertPreview=>set({insertPreview}),
-    ritual:null,cupHeld:false,pourPhase:'carry',offering:0,deskMoving:false,
+    ritual:null,cupHeld:false,pourPhase:'carry',offering:0,deskMoving:false,carriedFlowerId:null,
     setDeskMoving:deskMoving=>{
       const s=get()
       if(!startsWithDeskMove(s.ritual?.stage)||s.blocked||s.deskMoving===deskMoving)return
@@ -131,7 +131,7 @@ export const useCoreStore=create<CoreStore>((set,get)=>{
       if(!result.changed){set({message:result.label});return false}
       set({vaseFocus:s.vaseFocus&&command.type!=='to-table'&&command.type!=='place-flower',insertPreview:null,lastCommand:command,serial:s.serial+1,message:result.label,
         ...(['insert','place-flower','to-table'].includes(command.type)?{heldId:null}:{}),
-        ...(s.ritual&&command.type==='place-flower'?{selectedId:null}:{}),
+        ...(s.ritual&&command.type==='place-flower'?{selectedId:null,deskMoving:startsWithDeskMove(s.ritual.stage)}:{}),
         ...(command.type==='insert'?{selectedId:command.id,...(s.ritual?{mode:'free' as const}:{})}:{}),
         ...(command.type==='add'?{selectedId:result.history.present.flowers.at(-1)!.id}:{}),
       })

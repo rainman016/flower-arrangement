@@ -51,7 +51,7 @@ try{
  if(trim){
   const button=name=>page.getByRole('button',{name,exact:true}).click()
   await button('操作帮助');await button('取出杯中花草');await button('完成备席');await button('略过注水')
-  await button('看好了，开始修剪');await button('移动花材')
+  await button('看好了，开始修剪')
   await page.waitForTimeout(450)
   id=await page.evaluate(()=>window.__coreInspect.read().history.present.flowers[0].id)
  }

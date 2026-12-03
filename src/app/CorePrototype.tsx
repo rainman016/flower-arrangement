@@ -56,16 +56,15 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
   const onReady=useCallback(()=>setReady(true),[]),onWorld=useCallback((value:CoreWorld)=>{world.current=value},[]),onExport=useCallback((fn:(wish?:string)=>void)=>{capture.current=fn},[])
   const cancel=()=>{g.previewInsert(null);if(useCoreStore.getState().pourPhase==='flow')world.current?.pourAction?.('stop');world.current?.abortRitual?.();world.current?.cancel();setCut(false)}
   const inspectFlower=(withScissors:boolean)=>{
-    const active=world.current?.active
-    const id=active?.kind==='carry'?active.id:g.heldId??g.selectedId
-    const available=g.history.present.flowers.filter(f=>f.location!=='vase')
-    const flower=available.find(f=>f.id===id)??(withScissors?undefined:available[0])
+    const s=useCoreStore.getState()
+    if(withScissors&&s.scissors){cancel();s.parkScissors();return}
+    const id=s.carriedFlowerId
+    if(withScissors&&!id&&s.heldId){s.takeScissors();return}
+    if(!id)return
     cancel()
-    if(withScissors&&g.scissors){g.parkScissors();return}
-    g.setDeskMoving(false)
-    if(!flower)return
-    g.select(flower.id)
-    if(withScissors)g.takeScissors()
+    s.setDeskMoving(false)
+    s.select(id)
+    if(withScissors)s.takeScissors()
   }
   const travel=(direction:'undo'|'redo')=>{
     const s=useCoreStore.getState()
@@ -154,15 +153,10 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
       {g.pourPhase==='ready'&&<Button size="sm" variant="ghost" onClick={()=>world.current?.pourAction?.('cancel')}>返回桌面</Button>}
       {g.pourPhase==='paused'&&<><Button size="sm" variant="secondary" onClick={()=>world.current?.pourAction?.('retry')}>重新倒水</Button><Button size="sm" variant="secondary" onClick={()=>world.current?.pourAction?.('finish')}>完成倒水</Button></>}
     </div>}
-    {ritual&&<RitualGuide trimCuttings={cuttingActions} onObserve={()=>inspectFlower(false)} flowerTools={['observe','trim'].includes(ritual.stage)&&!g.blocked&&
-      <div className="trim-command-group" role="group" aria-label="花材操作">
-        <Button className="trim-move-trigger" disabled={!ready} aria-pressed={g.deskMoving}
-          onClick={()=>{if(!g.deskMoving){cancel();g.setDeskMoving(true)}}}>移动花材</Button>
-        {ritual.stage==='trim'&&<Button className="desk-trim-trigger" disabled={!ready} aria-pressed={!g.deskMoving}
-          onClick={()=>inspectFlower(true)}>
-          <Scissors aria-hidden="true"/>{g.scissors?'收剪':'裁剪'}
-        </Button>}
-      </div>} onTidy={()=>{world.current?.gatherPieces?.(true);g.updateRitual({line:1})}} library={ritual.stage==='materials'?<FlowerLibrary destination="cup" disabled={!ready||!!g.blocked} onOpen={cancel} preview={choice=>world.current?.sampleFlower?.(choice)}/>:<button disabled title="开新花席时可重新选取">本席花材已定</button>} ready={ready&&!switching&&assets?.sceneId===sceneId&&!error} onScene={chooseScene} onExport={wish=>capture.current(wish)}/>}
+    {ritual&&<RitualGuide trimCuttings={cuttingActions} onObserve={()=>inspectFlower(false)} flowerTools={ritual.stage==='trim'&&!g.blocked&&(g.carriedFlowerId||g.heldId)&&
+      <Button className="desk-trim-trigger" disabled={!ready} aria-pressed={g.scissors} onClick={()=>inspectFlower(true)}>
+        <Scissors aria-hidden="true"/>{g.scissors?'收剪':'裁剪'}
+      </Button>} onTidy={()=>{world.current?.gatherPieces?.(true);g.updateRitual({line:1})}} library={ritual.stage==='materials'?<FlowerLibrary destination="cup" disabled={!ready||!!g.blocked} onOpen={cancel} preview={choice=>world.current?.sampleFlower?.(choice)}/>:<button disabled title="开新花席时可重新选取">本席花材已定</button>} ready={ready&&!switching&&assets?.sceneId===sceneId&&!error} onScene={chooseScene} onExport={wish=>capture.current(wish)}/>}
     {!ritual&&<header className="core-heading"><span className="core-brand">一席花</span><h1>{g.scissors?'有所取舍，也可以保留原样。':g.heldId?'拿近一点，看见花的姿态。':inserted?'顺着花的方向，慢慢安放。':'拿起一枝，慢慢看。'}</h1><p role="status" aria-live="polite">{g.message}</p>{g.storageError&&<small>进度暂未保存，请保持页面打开。</small>}</header>}
     {(interactive||ritual?.stage==='bless')&&<nav className="core-utilities" aria-label="便捷操作">
       {ritual&&<RitualSoundButton/>}
@@ -216,7 +210,7 @@ export default function CorePrototype({initialAssets}:{initialAssets?:SceneAsset
       {ritual?.stage!=='trim'&&cuttingActions}
     </div>
     {(!assets||error)&&<div className="core-loading" role={error?'alert':'status'}><p>{error||'正在备好花席…'}</p>{error&&<Button onClick={load}>重新载入</Button>}</div>}
-    <Dialog open={help} onOpenChange={setHelp}><DialogContent className="core-dialog"><DialogHeader><DialogTitle>随手而动，慢慢来</DialogTitle><DialogDescription>备席时点一下，物件自动抬起并保持高度。移动鼠标控制桌上的左右和前后，再点一下放下。滚轮可微调远近。右键或 Shift 拖动旋转，旋转时滚轮可沿视线翻转。拿起水杯，点花瓶对准，再点「开始倒水」。点「停止倒水」看水量，可以继续添水或重新倒水，点「完成倒水」回到桌面。第二式和第三式都可直接点花枝拿起，再点桌面放下。想拿近看时点「开始赏花」。要修剪时，拿起一枝再点「裁剪」。指向枝叶看金色预览，轻点剪下。拖动花枝可转动，触屏先点预览、再点确认。第四式可拖整枝到瓶口，松手插入。也可先拿花，再点花瓶预览和确认。按住 Shift 拖动可转花。Esc 取消，Ctrl / ⌘ + Z 撤销。</DialogDescription></DialogHeader>
+    <Dialog open={help} onOpenChange={setHelp}><DialogContent className="core-dialog"><DialogHeader><DialogTitle>随手而动，慢慢来</DialogTitle><DialogDescription>备席时点一下，物件自动抬起并保持高度。移动鼠标控制桌上的左右和前后，再点一下放下。滚轮可微调远近。右键或 Shift 拖动旋转，旋转时滚轮可沿视线翻转。拿起水杯，点花瓶对准，再点「开始倒水」。点「停止倒水」看水量，可以继续添水或重新倒水，点「完成倒水」回到桌面。第二式和第三式都可直接点花枝拿起，再点桌面放下。拿起花枝后，可以点「赏花」拿近看，或在第三式点「裁剪」。指向枝叶看金色预览，轻点剪下。拖动花枝可转动，触屏先点预览、再点确认。第四式可拖整枝到瓶口，松手插入。也可先拿花，再点花瓶预览和确认。按住 Shift 拖动可转花。Esc 取消，Ctrl / ⌘ + Z 撤销。</DialogDescription></DialogHeader>
       {ritual?.stage==='prepare'&&<Button variant="outline" onClick={()=>{setHelp(false);g.updateRitual({stage:'opening',line:0})}}>重看调心</Button>}
       {ritual&&<details className="ritual-review"><summary>回读五式引导</summary>
         <label>选择一式 <select value={review} onChange={e=>setReview(Number(e.target.value))}><option value={-1}>请选择</option>{source.chapters.map((chapter,i)=><option key={chapter.name} value={i}>{chapter.name}</option>)}</select></label>

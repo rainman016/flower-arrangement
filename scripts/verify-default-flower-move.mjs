@@ -26,23 +26,22 @@ const button = (page, name) => page.getByRole('button', { name, exact: true })
 const click = (page, name) => button(page, name).click({ timeout: 30000 })
 const read = page => page.evaluate(() => window.__coreInspect.read())
 const stage = (page, name) => page.locator('main[data-stage="' + name + '"]').waitFor({ timeout: 15000 })
+const observeButton = page => page.locator('.desk-observe-trigger')
+const trimButton = page => page.locator('.ritual-heading').getByRole('button', { name: '裁剪', exact: true })
 
-async function movingRail(page, pressed) {
-  const control = page.locator('.ritual-heading').getByRole('button', { name: '移动花材', exact: true })
-  await control.and(page.locator('[aria-pressed="' + pressed + '"]')).waitFor({ timeout: 6500 })
-  const box = await control.boundingBox()
-  const size = page.viewportSize()
-  assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width < size.width * .40, '移动花材控制在固定左侧')
-  return box
+async function noMoveButton(page) {
+  assert.equal(await button(page, '移动花材').count(), 0, '默认移动无需额外的移动按钮')
 }
 
-function sameRail(before, after, label) {
+function sameBox(before, after, label) {
   assert.ok(['x', 'y', 'width', 'height'].every(key => Math.abs(before[key] - after[key]) <= 1), label)
 }
 
 async function observeButtonBox(page) {
-  const control = page.locator('.desk-observe-trigger')
+  const control = observeButton(page)
   await control.waitFor({ timeout: 6500 })
+  assert.equal((await control.textContent()).trim(), '赏花')
+  assert.ok(await control.isEnabled(), '拿着花材时可以直接赏花')
   const box = await control.boundingBox()
   const { width, height } = page.viewportSize()
   assert.ok(box && box.height >= 44 && box.x >= 0 && box.y >= 0 &&
@@ -58,8 +57,36 @@ async function observeButtonBox(page) {
   return box
 }
 
+async function waitForCarry(page, id) {
+  await page.waitForFunction(id => {
+    const { world, read } = window.__coreInspect
+    const state = read()
+    return world.active?.id === id && world.active.kind === 'carry' && !state.held && !state.tool
+  }, id, { timeout: 6500 })
+}
+
+async function pickFlower(page, id) {
+  await page.evaluate(() => { delete window.__flowerPickProbe })
+  await page.waitForFunction(id => {
+    const { world, camera, read } = window.__coreInspect
+    const root = world.flowers.get(id)
+    if (!root || world.active || read().held) return false
+    const pose = [...root.position.toArray(), ...root.quaternion.toArray(), ...camera.matrixWorld.elements]
+      .map(value => Math.round(value * 1e6)).join()
+    const previous = window.__flowerPickProbe
+    window.__flowerPickProbe = { pose, frames: previous?.pose === pose ? previous.frames + 1 : 0 }
+    return window.__flowerPickProbe.frames >= 3
+  }, id, { timeout: 6500 })
+  const grip = await visibleDeskPoint(page, id, 'part-stem')
+  assert.ok(grip, '可以点中桌面的这一枝花')
+  await page.mouse.click(grip.x, grip.y)
+  await waitForCarry(page, id)
+}
+
 async function moveByDefault(page, stageId) {
-  const rail = await movingRail(page, true)
+  const action = stageId === 'observe' ? observeButton(page) : trimButton(page)
+  await action.waitFor({ state: 'detached', timeout: 6500 })
+  await noMoveButton(page)
   const before = await read(page)
   assert.equal(before.ritual.stage, stageId)
   assert.equal(before.held, null)
@@ -72,18 +99,16 @@ async function moveByDefault(page, stageId) {
   const destination = origin[0] < -.05 ? [.16, .16] : [-.27, .18]
   const [target] = await deskMouseTargets(page, flower.id, grip, [destination], true)
   await page.mouse.click(grip.x, grip.y)
-  await page.waitForFunction(id => {
-    const { world, read } = window.__coreInspect
-    const state = read()
-    return world.active?.id === id && world.active.kind === 'carry' && !state.held && !state.tool
-  }, flower.id, { timeout: 6500 })
-  sameRail(rail, await movingRail(page, true), stageId + ' 拿着花材时左侧按钮保持位置')
+  await waitForCarry(page, flower.id)
+  await action.waitFor({ timeout: 6500 })
+  await noMoveButton(page)
 
   await page.mouse.move(target.x, target.y, { steps: 10 })
   const held = await page.evaluate(id => window.__coreInspect.world.flowers.get(id).position.toArray(), flower.id)
   assert.ok(Math.hypot(held[0] - origin[0], held[2] - origin[2]) > .06, '浮起的花材实际跟随鼠标')
   await page.mouse.click(target.x, target.y)
   await page.waitForFunction(() => !window.__coreInspect.world.active, null, { timeout: 6500 })
+  await action.waitFor({ state: 'detached', timeout: 6500 })
   const after = await read(page)
   const placed = after.history.present.flowers.find(item => item.id === flower.id)
   assert.equal(placed.location, 'table')
@@ -101,8 +126,9 @@ async function moveByDefault(page, stageId) {
     const position = window.__coreInspect.world.flowers.get(id).position
     return Math.hypot(position.x - origin[0], position.z - origin[2]) < .002
   }, { id: flower.id, origin }, { timeout: 6500 })
-  sameRail(rail, await movingRail(page, true), stageId + ' 放下并撤销后左侧按钮保持位置')
-  return { id: flower.id, movedMetres: moved, rail }
+  await action.waitFor({ state: 'detached', timeout: 6500 })
+  await noMoveButton(page)
+  return { id: flower.id, movedMetres: moved }
 }
 
 async function focusBar(page) {
@@ -160,9 +186,12 @@ async function run(sceneId) {
     await stage(page, 'observe')
     await page.setViewportSize(observeViewport)
     await page.waitForTimeout(500)
+    await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+    await noMoveButton(page)
+    const idleImage = sceneId + '-observe-idle.png'
+    await page.screenshot({ path: resolve(output, idleImage), timeout: 20000 })
     const observe = await moveByDefault(page, 'observe')
 
-    const buttonAtRest = await observeButtonBox(page)
     const beforeInspect = (await read(page)).history.present
     const flower = beforeInspect.flowers.find(item => item.id !== observe.id && item.location === 'table')
     assert.ok(flower, '使用非默认花枝验证赏花会拿近当前手中的一枝')
@@ -170,75 +199,83 @@ async function run(sceneId) {
     assert.ok(grip, '可以点中准备拿起赏花的花枝')
     const [target] = await deskMouseTargets(page, flower.id, grip, [[.16, .16]], true)
     await page.mouse.click(grip.x, grip.y)
-    await page.waitForFunction(id => {
-      const { world, read } = window.__coreInspect
-      return world.active?.kind === 'carry' && world.active.id === id && !read().held
-    }, flower.id, { timeout: 6500 })
+    await waitForCarry(page, flower.id)
+    const buttonWhileHeld = await observeButtonBox(page)
     await page.mouse.move(target.x, target.y, { steps: 8 })
-    sameRail(buttonAtRest, await observeButtonBox(page), '拿起并移动花材时赏花按钮保持位置')
+    sameBox(buttonWhileHeld, await observeButtonBox(page), '拿起并移动花材时赏花按钮保持位置')
     const buttonImage = sceneId + '-observe-button.png'
     await page.screenshot({ path: resolve(output, buttonImage), timeout: 20000 })
-    await click(page, '开始赏花')
+    await click(page, '赏花')
     await page.waitForFunction(id => {
       const { world, read } = window.__coreInspect
       return world.active?.kind !== 'carry' && read().held === id && !read().tool
     }, flower.id, { timeout: 6500 })
     assert.deepEqual((await read(page)).history.present, beforeInspect, '赏花点击没有在桌面落下花枝')
-    sameRail(buttonAtRest, await observeButtonBox(page), '进入赏花后按钮保持位置')
-    sameRail(observe.rail, await movingRail(page, false), '主动赏花时仍保留固定左侧位置')
+    await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+    await noMoveButton(page)
     const observeBar = await focusBar(page)
     await page.waitForTimeout(450)
     const image = sceneId + '-observe-actions.png'
     await page.screenshot({ path: resolve(output, image), timeout: 20000 })
-    let narrowBar, narrowButton
-    if (process.env.FLOWER_CHECK_NARROW === '1') {
-      await page.setViewportSize({ width: 390, height: 844 })
-      narrowBar = await focusBar(page)
-      narrowButton = await observeButtonBox(page)
-      assert.ok(narrowBar.controlHeights.every(height => height >= 44), '窄屏赏花按钮可触按')
-      await page.setViewportSize(observeViewport)
-    }
     await click(page, '放回')
     await page.waitForFunction(() => !window.__coreInspect.read().held, null, { timeout: 6500 })
-    sameRail(buttonAtRest, await observeButtonBox(page), '放回花枝后赏花按钮保持位置')
-    sameRail(observe.rail, await movingRail(page, true), '赏花放回后恢复默认移动')
-    await click(page, '重新赏花')
-    await page.waitForFunction(() => Boolean(window.__coreInspect.read().held), null, { timeout: 6500 })
-    sameRail(observe.rail, await movingRail(page, false), '重新赏花时仍保留固定左侧位置')
-    await click(page, '移动花材')
-    sameRail(observe.rail, await movingRail(page, true), '左侧按钮可退出赏花并恢复移动')
-    await page.waitForFunction(() => !window.__coreInspect.read().held, null, { timeout: 6500 })
+    await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+    assert.deepEqual((await read(page)).history.present, beforeInspect, '赏花放回保留原来的桌面摆放')
+    await pickFlower(page, flower.id)
+    sameBox(buttonWhileHeld, await observeButtonBox(page), '再次拿起花枝时按钮出现在同一个位置')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !window.__coreInspect.world.active, null, { timeout: 6500 })
+    await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+    assert.deepEqual((await read(page)).history.present, beforeInspect, 'Esc 取消移动保留原来的桌面摆放')
+
+    let narrowBar, narrowButton
+    if (process.env.FLOWER_CHECK_NARROW === '1') {
+      await pickFlower(page, flower.id)
+      await page.setViewportSize({ width: 390, height: 844 })
+      narrowButton = await observeButtonBox(page)
+      await click(page, '赏花')
+      await page.waitForFunction(id => window.__coreInspect.read().held === id, flower.id, { timeout: 6500 })
+      await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+      narrowBar = await focusBar(page)
+      assert.ok(narrowBar.controlHeights.every(height => height >= 44), '窄屏赏花工具条可触按')
+      await click(page, '放回')
+      await page.waitForFunction(() => !window.__coreInspect.read().held, null, { timeout: 6500 })
+      await observeButton(page).waitFor({ state: 'detached', timeout: 6500 })
+    }
 
     await page.setViewportSize(viewport)
-    const observeRailAtTrimSize = await movingRail(page, true)
     await click(page, '看好了，开始修剪')
     await stage(page, 'trim')
     await page.waitForTimeout(500)
     const trim = await moveByDefault(page, 'trim')
-    sameRail(observeRailAtTrimSize, trim.rail, '同屏幕尺寸下第二、第三式共用左侧轨道')
-    const cut = button(page, '裁剪')
-    assert.ok(await cut.isEnabled(), '默认移动时可主动选择裁剪')
-    const carried = await visibleDeskPoint(page, trim.id, 'part-stem')
-    assert.ok(carried, '开剪前可在桌面点中这一枝')
-    await page.mouse.click(carried.x, carried.y)
-    await page.waitForFunction(id => window.__coreInspect.world.active?.id === id &&
-      window.__coreInspect.world.active.kind === 'carry', trim.id, { timeout: 6500 })
+    await pickFlower(page, trim.id)
+    const cut = trimButton(page)
+    await cut.waitFor({ timeout: 6500 })
+    assert.ok(await cut.isEnabled(), '拿着花时可主动选择裁剪')
     await cut.click({ timeout: 15000 })
-    await movingRail(page, false)
     await page.waitForFunction(id => {
       const state = window.__coreInspect.read()
       return state.held === id && state.tool
     }, trim.id, { timeout: 6500 })
-    sameRail(trim.rail, await movingRail(page, false), '裁剪时左侧按钮位置保持')
-    await click(page, '移动花材')
-    await movingRail(page, true)
+    await click(page, '放回')
     await page.waitForFunction(() => {
       const state = window.__coreInspect.read()
       return !state.held && !state.tool
     }, null, { timeout: 6500 })
+    await cut.waitFor({ state: 'detached', timeout: 6500 })
+    await noMoveButton(page)
+    await pickFlower(page, trim.id)
+    await cut.waitFor({ timeout: 6500 })
+    await cut.click({ timeout: 15000 })
+    await click(page, '整枝放到桌边')
+    await cut.waitFor({ state: 'detached', timeout: 6500 })
+    await pickFlower(page, trim.id)
+    await cut.waitFor({ timeout: 6500 })
+    await page.keyboard.press('Escape')
+    await cut.waitFor({ state: 'detached', timeout: 6500 })
     assert.deepEqual(errors, [])
     assert.deepEqual(requests, [], '离线验收无 HTTP 请求')
-    return { sceneId, gpu, observe, trim, observedWhileMoving: flower.id, buttonAtRest, narrowButton, observeBar, narrowBar, buttonImage, image }
+    return { sceneId, gpu, observe, trim, observedWhileMoving: flower.id, buttonWhileHeld, narrowButton, observeBar, narrowBar, idleImage, buttonImage, image }
   } finally {
     await context.close()
   }

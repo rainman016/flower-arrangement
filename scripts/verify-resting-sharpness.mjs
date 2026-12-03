@@ -43,8 +43,9 @@ async function enterTrim(page, click) {
   await click('完成备席')
   await click('略过注水')
   await click('看好了，开始修剪')
-  await click('移动花材')
   await page.locator('main[data-stage="trim"]').waitFor()
+  const legacyMove = page.getByRole('button', { name: '移动花材', exact: true })
+  if (await legacyMove.isVisible()) await legacyMove.click()
 }
 
 function installProbe() {

@@ -150,7 +150,8 @@ export default function CoreControls({world,kit}:{world:CoreWorld;kit:Object3D})
         if(!best)break
       }
       const rest=restFlower(plant,at,q)
-      s.parkScissors();s.dispatch({type:'place-flower',id:f.id,position:rest.position.toArray() as Vec3,rotation:rest.quaternion.toArray() as Quat})
+      s.parkScissors()
+      if(!s.dispatch({type:'place-flower',id:f.id,position:rest.position.toArray() as Vec3,rotation:rest.quaternion.toArray() as Quat}))s.putDown()
     }
     world.cancel=cancel
     const cutPoint=(root:Group,f:FlowerState,target:string,at:number)=>{
