@@ -69,7 +69,7 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,onObs
         return '轻点玻璃杯拿起，对准花瓶后点「开始倒水」。'
       }
       case 'observe':
-        if(g.deskMoving)return '点花枝拿起，再点桌面放下。想拿近看时，点左侧赏花按钮。'
+        if(g.deskMoving)return '点花枝拿起，再点桌面放下。拿着花时，也可以点桌面左下的赏花按钮。'
         if(g.heldId)return '轻拖转动花枝，看一看花、叶和茎，赏完点「放回」。'
         return ritual!.observed?'可以再赏一枝，或点「看好了，开始修剪」。':'轻点一枝花，拿到眼前慢慢看。'
       case 'trim':
@@ -109,7 +109,7 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,onObs
     {!g.vaseFocus&&!pouring&&!paused&&<div className="ritual-actions">
     {flowerTools}
     {stage==='prepare'&&<><Button onClick={()=>work.vaseMl?go('observe'):setConfirmSkip(true)}>完成备席</Button>{library}<button onClick={()=>setReset(true)}>重新备席</button></>}
-    {stage==='observe'&&<><Button disabled={!ready||!work.flowers.some(f=>f.location!=='vase')} onClick={onObserve}>{ritual.observed?'重新赏花':'开始赏花'}</Button><button onClick={()=>go('trim')}>看好了，开始修剪</button></>}
+    {stage==='observe'&&<button onClick={()=>go('trim')}>看好了，开始修剪</button>}
     {stage==='trim'&&<Button onClick={()=>go('arrange')}>进入第四式</Button>}
     {stage==='arrange'&&<>{!ritual.arranging&&<Button onClick={()=>g.updateRitual({arranging:true})}>插花</Button>}{bottled&&!g.heldId&&!g.carriedProp&&!g.insertPreview&&<button className="finish-arrangement" onClick={()=>go('tidy')}>插好了</button>}{library}<button onClick={()=>go('trim')}>返回第三式</button></>}
     {stage==='tidy'&&(line?<Button onClick={()=>go('bless')}>开始祝愿</Button>:<Button onClick={onTidy}>收好花席</Button>)}
@@ -125,6 +125,9 @@ export default function RitualGuide({ready,onScene,onExport,library,onTidy,onObs
 
 
     </header>
+    {stage==='observe'&&!g.blocked&&<Button className="desk-observe-trigger" disabled={!ready||!work.flowers.some(f=>f.location!=='vase')} onClick={onObserve}>
+      {ritual.observed?'重新赏花':'开始赏花'}
+    </Button>}
     {!(stage==='prepare'&&g.cupHeld)&&!g.vaseFocus&&<div className={'ritual-step-cue ritual-feedback'+(stage==='trim'?' trim-workspace':'')}><p role="status" aria-label="当前步骤" key={pouring?'pour':'guide'} data-water-note={pouring?'':undefined}>{detail}</p></div>}
     <Dialog open={reset} onOpenChange={setReset}><DialogContent><DialogTitle>重新备席？</DialogTitle><DialogDescription>本式的水量、花材和器物会回到入席时的摆放。仍在当前场景，可以撤销。</DialogDescription><Button onClick={()=>{setReset(false);g.restartPreparation()}}>确认重新备席</Button><button onClick={()=>setReset(false)}>继续当前花席</button></DialogContent></Dialog>
     <Dialog open={confirmSkip} onOpenChange={setConfirmSkip}><DialogContent><DialogTitle>还未给花器注水</DialogTitle><DialogDescription>可以继续备席，也可以先去赏花。</DialogDescription><Button onClick={()=>setConfirmSkip(false)}>继续备席</Button><button onClick={()=>go('observe')}>略过注水</button></DialogContent></Dialog></>

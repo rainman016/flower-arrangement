@@ -327,6 +327,20 @@
 .trim-command-group .desk-trim-trigger[aria-pressed="true"] { background: #f4f2e6; color: #263e30; }
 .trim-command-group .desk-trim-trigger[data-near] { outline: 2px solid #d7c58c; }
 .trim-command-group > button:focus-visible { outline: 2px solid #ffdf98; outline-offset: 2px; }
+.desk-observe-trigger {
+  position: absolute; z-index: 3; left: 29.25%; top: 80.3%;
+  transform: translate(-50%, -50%);
+  min-width: 116px; min-height: 46px; padding-inline: 18px;
+  font-size: 16px; border: 1px solid #c8ceba; border-radius: 8px;
+  color: #fff9ec; background: #334f40; box-shadow: 0 2px 8px #19251d55;
+}
+.desk-observe-trigger:hover { background: #405f4e; }
+@media (max-width: 680px) {
+  .desk-observe-trigger {
+    left: max(12px, env(safe-area-inset-left)); transform: translateY(-50%);
+    min-width: 96px; padding-inline: 12px; font-size: 14px;
+  }
+}
 .trim-tools .desk-cuttings-actions {
   flex-direction: column; align-items: stretch; gap: 4px; padding: 0;
   margin: 0; color: #263e30; background: none; text-shadow: none;

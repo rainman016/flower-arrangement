@@ -16,6 +16,7 @@ assert.equal(sha256, build.sha256, '验证与构建清单一致的离线包')
 await mkdir(output, { recursive: true })
 
 const viewport = { width: 1182, height: 676 }
+const observeViewport = { width: 1280, height: 587 }
 const scenes = { bamboo: '竹林清风', creek: '溪畔观流' }
 const sceneIds = [...new Set((process.env.FLOWER_SCENES || 'bamboo,creek').split(/[\s,]+/).filter(Boolean))]
 assert.ok(sceneIds.length && sceneIds.every(id => Object.hasOwn(scenes, id)), 'FLOWER_SCENES 只接受 bamboo,creek')
@@ -37,6 +38,24 @@ async function movingRail(page, pressed) {
 
 function sameRail(before, after, label) {
   assert.ok(['x', 'y', 'width', 'height'].every(key => Math.abs(before[key] - after[key]) <= 1), label)
+}
+
+async function observeButtonBox(page) {
+  const control = page.locator('.desk-observe-trigger')
+  await control.waitFor({ timeout: 6500 })
+  const box = await control.boundingBox()
+  const { width, height } = page.viewportSize()
+  assert.ok(box && box.height >= 44 && box.x >= 0 && box.y >= 0 &&
+    box.x + box.width <= width && box.y + box.height <= height, '赏花按钮完整可见且可触按')
+  const x = (box.x + box.width / 2) / width
+  const y = (box.y + box.height / 2) / height
+  assert.ok(y >= .72 && y <= .88, '赏花按钮在桌面左下的标注高度')
+  assert.ok(width <= 680 ? x < .3 : x >= .234 && x <= .35, '赏花按钮在桌面左下的标注列')
+  assert.ok(await control.evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+  }), '赏花按钮未被桌面或浮层遮住')
+  return box
 }
 
 async function moveByDefault(page, stageId) {
@@ -78,6 +97,10 @@ async function moveByDefault(page, stageId) {
     before.history.present.flowers.filter(item => item.id !== flower.id), '只移动所持花材')
   await page.keyboard.press('Control+z')
   assert.deepEqual((await read(page)).history.present, before.history.present, '一次撤销还原桌面')
+  await page.waitForFunction(({ id, origin }) => {
+    const position = window.__coreInspect.world.flowers.get(id).position
+    return Math.hypot(position.x - origin[0], position.z - origin[2]) < .002
+  }, { id: flower.id, origin }, { timeout: 6500 })
   sameRail(rail, await movingRail(page, true), stageId + ' 放下并撤销后左侧按钮保持位置')
   return { id: flower.id, movedMetres: moved, rail }
 }
@@ -135,25 +158,49 @@ async function run(sceneId) {
     for (const name of ['开始插花', '准备花材', '用这些花材开始备席', '操作帮助',
       '取出杯中花草', '完成备席', '略过注水']) await click(page, name)
     await stage(page, 'observe')
+    await page.setViewportSize(observeViewport)
     await page.waitForTimeout(500)
     const observe = await moveByDefault(page, 'observe')
 
-    await page.getByRole('button', { name: /^(开始|重新)赏花$/ }).click({ timeout: 15000 })
-    await page.waitForFunction(() => Boolean(window.__coreInspect.read().held), null, { timeout: 6500 })
+    const buttonAtRest = await observeButtonBox(page)
+    const beforeInspect = (await read(page)).history.present
+    const flower = beforeInspect.flowers.find(item => item.id !== observe.id && item.location === 'table')
+    assert.ok(flower, '使用非默认花枝验证赏花会拿近当前手中的一枝')
+    const grip = await visibleDeskPoint(page, flower.id, 'part-stem')
+    assert.ok(grip, '可以点中准备拿起赏花的花枝')
+    const [target] = await deskMouseTargets(page, flower.id, grip, [[.16, .16]], true)
+    await page.mouse.click(grip.x, grip.y)
+    await page.waitForFunction(id => {
+      const { world, read } = window.__coreInspect
+      return world.active?.kind === 'carry' && world.active.id === id && !read().held
+    }, flower.id, { timeout: 6500 })
+    await page.mouse.move(target.x, target.y, { steps: 8 })
+    sameRail(buttonAtRest, await observeButtonBox(page), '拿起并移动花材时赏花按钮保持位置')
+    const buttonImage = sceneId + '-observe-button.png'
+    await page.screenshot({ path: resolve(output, buttonImage), timeout: 20000 })
+    await click(page, '开始赏花')
+    await page.waitForFunction(id => {
+      const { world, read } = window.__coreInspect
+      return world.active?.kind !== 'carry' && read().held === id && !read().tool
+    }, flower.id, { timeout: 6500 })
+    assert.deepEqual((await read(page)).history.present, beforeInspect, '赏花点击没有在桌面落下花枝')
+    sameRail(buttonAtRest, await observeButtonBox(page), '进入赏花后按钮保持位置')
     sameRail(observe.rail, await movingRail(page, false), '主动赏花时仍保留固定左侧位置')
     const observeBar = await focusBar(page)
     await page.waitForTimeout(450)
     const image = sceneId + '-observe-actions.png'
     await page.screenshot({ path: resolve(output, image), timeout: 20000 })
-    let narrowBar
+    let narrowBar, narrowButton
     if (process.env.FLOWER_CHECK_NARROW === '1') {
       await page.setViewportSize({ width: 390, height: 844 })
       narrowBar = await focusBar(page)
+      narrowButton = await observeButtonBox(page)
       assert.ok(narrowBar.controlHeights.every(height => height >= 44), '窄屏赏花按钮可触按')
-      await page.setViewportSize(viewport)
+      await page.setViewportSize(observeViewport)
     }
     await click(page, '放回')
     await page.waitForFunction(() => !window.__coreInspect.read().held, null, { timeout: 6500 })
+    sameRail(buttonAtRest, await observeButtonBox(page), '放回花枝后赏花按钮保持位置')
     sameRail(observe.rail, await movingRail(page, true), '赏花放回后恢复默认移动')
     await click(page, '重新赏花')
     await page.waitForFunction(() => Boolean(window.__coreInspect.read().held), null, { timeout: 6500 })
@@ -162,11 +209,13 @@ async function run(sceneId) {
     sameRail(observe.rail, await movingRail(page, true), '左侧按钮可退出赏花并恢复移动')
     await page.waitForFunction(() => !window.__coreInspect.read().held, null, { timeout: 6500 })
 
+    await page.setViewportSize(viewport)
+    const observeRailAtTrimSize = await movingRail(page, true)
     await click(page, '看好了，开始修剪')
     await stage(page, 'trim')
     await page.waitForTimeout(500)
     const trim = await moveByDefault(page, 'trim')
-    sameRail(observe.rail, trim.rail, '第二、第三式使用同一固定左侧轨道位置')
+    sameRail(observeRailAtTrimSize, trim.rail, '同屏幕尺寸下第二、第三式共用左侧轨道')
     const cut = button(page, '裁剪')
     assert.ok(await cut.isEnabled(), '默认移动时可主动选择裁剪')
     const carried = await visibleDeskPoint(page, trim.id, 'part-stem')
@@ -189,7 +238,7 @@ async function run(sceneId) {
     }, null, { timeout: 6500 })
     assert.deepEqual(errors, [])
     assert.deepEqual(requests, [], '离线验收无 HTTP 请求')
-    return { sceneId, gpu, observe, trim, observeBar, narrowBar, image }
+    return { sceneId, gpu, observe, trim, observedWhileMoving: flower.id, buttonAtRest, narrowButton, observeBar, narrowBar, buttonImage, image }
   } finally {
     await context.close()
   }
@@ -200,7 +249,7 @@ try {
   for (const sceneId of sceneIds) {
     const result = await run(sceneId)
     results.push(result)
-    await writeFile(resolve(output, 'report.json'), JSON.stringify({ sha256, viewport, offline: true, results }, null, 2))
+    await writeFile(resolve(output, 'report.json'), JSON.stringify({ sha256, viewport, observeViewport, offline: true, results }, null, 2))
     console.log(JSON.stringify(result))
   }
 } finally {
