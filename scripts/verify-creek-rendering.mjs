@@ -10,6 +10,17 @@ try{
  browser=await chromium.launch({channel:'chrome',headless:true,args:gpuArguments()});const page=await browser.newPage({viewport:{width:1536,height:1024}}),errors=[]
  page.setDefaultTimeout(120000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/Shader Error|THREE.WebGLProgram|WebGL: INVALID/.test(m.text()))errors.push(m.text().slice(0,1000))})
  await page.addInitScript(()=>{globalThis.flowerCoreReview=true});await page.goto(server.resolvedUrls.local[0]);await page.getByRole('button',{name:'溪畔观流',exact:true}).click();await page.locator('main[data-core-ready="true"]').waitFor()
+ await page.waitForFunction(()=>window.__coreInspect.camera.userData.approach)
+ const eyeZ=()=>page.evaluate(()=>window.__coreInspect.camera.position.z)
+ await page.mouse.move(1260,570);await page.mouse.down();await page.mouse.move(1190,570)
+ await page.waitForFunction(()=>window.__coreInspect.scene.userData.orbitDragging&&Math.abs(window.__coreInspect.camera.quaternion.y)>.01)
+ const heldZ=await eyeZ()
+ await page.waitForTimeout(220);await page.mouse.move(1260,570)
+ const turnZ=await eyeZ()
+ assert.ok(Math.abs(heldZ-turnZ)<.001,'开场转头期间保持当前眼位')
+ await page.mouse.up()
+ await page.waitForFunction(z=>window.__coreInspect.camera.position.z<z-.001,heldZ,{timeout:3500})
+ const approach={heldZ,turnZ,resumedZ:await eyeZ()}
  await page.getByRole('button',{name:'开始插花',exact:true}).click();await page.getByRole('button',{name:'准备花材',exact:true}).click();await page.getByRole('button',{name:'用这些花材开始备席',exact:true}).click();await page.waitForTimeout(1200)
  const gpu=await page.evaluate(()=>{const gl=window.__coreInspect.renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)});verifyGpu(gpu)
  const result=await page.evaluate(()=>{
@@ -37,5 +48,5 @@ try{
  for(const row of differences){assert.ok(row.mean<.2&&row.pixelsOver8<.002,JSON.stringify(row))}assert.deepEqual(result.overlayPixel,result.basePixel,'Foreground-only render preserves the existing backdrop')
  for(const [name,data] of Object.entries(result.images))await writeFile(resolve(out,name+'.png'),Buffer.from(data,'base64'));delete result.images
  assert.ok(result.skipped>0,'Actual early-depth pass was exercised');assert.equal(result.smallRotation,result.beforeRotation,'Small rotation reuses world-projective capture');assert.equal(result.translation,result.smallRotation+1,'Translation refreshes immediately');assert.equal(result.largeRotation,result.translation+1,'Capture margin refreshes immediately');assert.equal(result.projection,result.largeRotation+1,'Projection refreshes immediately');assert.equal(result.bed.renders,1,'Static riverbed captured once');assert.deepEqual(errors,[])
- await writeFile(resolve(out,'report.json'),JSON.stringify({gpu,...result,differences,errors},null,2)+'\n');console.log(JSON.stringify({...result,differences,errors}))
+ await writeFile(resolve(out,'report.json'),JSON.stringify({gpu,approach,...result,differences,errors},null,2)+'\n');console.log(JSON.stringify({approach,...result,differences,errors}))
 }finally{await browser?.close();await new Promise(done=>server.httpServer.close(done))}

@@ -250,22 +250,28 @@ export function streamSurface(source:Mesh,level:number,eye:Camera,time:{value:nu
             if(bedHeight.y>.5&&probe.y<=bedHeight.x){farHit=travel;bedValid=1.;break;}
             nearHit=travel;
           }
-          for(int stepIndex=0;stepIndex<CREEK_REFINE_STEPS;stepIndex++){
-            float travel=(nearHit+farHit)*.5;vec3 probe=wp+bentRay*travel;
-            vec2 bedHeight=creekBedHeight(probe.xz);
-            if(bedHeight.y>.5&&probe.y<=bedHeight.x)farHit=travel;else nearHit=travel;
-          }
           float distanceInWater=(nearHit+farHit)*.5;
-          vec3 bedPoint=wp+bentRay*distanceInWater;
-          vec2 finalHeight=creekBedHeight(bedPoint.xz);
-          bedValid*=finalHeight.y*(1.-smoothstep(.025,.12,abs(bedPoint.y-finalHeight.x)));
-          vec4 bedSample=texture2D(creekBedMap,clamp(creekBedUv(bedPoint.xz),0.,1.));
-          bedSample.a*=bedValid;
+          vec3 volume=vec3(.009,.022,.008)*(.78+.28*openSky);
+          vec3 bed=volume;
+          // A ray without a crossing stays in the water volume. There is no
+          // bed colour to sample or interval left to refine.
+          if(bedValid>.5){
+            for(int stepIndex=0;stepIndex<CREEK_REFINE_STEPS;stepIndex++){
+              float travel=(nearHit+farHit)*.5;vec3 probe=wp+bentRay*travel;
+              vec2 bedHeight=creekBedHeight(probe.xz);
+              if(bedHeight.y>.5&&probe.y<=bedHeight.x)farHit=travel;else nearHit=travel;
+            }
+            distanceInWater=(nearHit+farHit)*.5;
+            vec3 bedPoint=wp+bentRay*distanceInWater;
+            vec2 finalHeight=creekBedHeight(bedPoint.xz);
+            bedValid*=finalHeight.y*(1.-smoothstep(.025,.12,abs(bedPoint.y-finalHeight.x)));
+            vec4 bedSample=texture2D(creekBedMap,clamp(creekBedUv(bedPoint.xz),0.,1.));
+            bedSample.a*=bedValid;
+            bed=mix(volume,bedSample.rgb,bedSample.a);
+          }
           // Clear shallow shelves keep the ochre mineral colour. Absorption grows
           // with the real ray length, leaving cool tree/sky reflection in the run.
           vec3 through=exp(-distanceInWater*vec3(2.25,1.35,2.10));
-          vec3 volume=vec3(.009,.022,.008)*(.78+.28*openSky);
-          vec3 bed=mix(volume,bedSample.rgb,bedSample.a);
           vec3 river=mix(volume,bed,through)*(1.-fresnel)+reflected*fresnel;
           float nh=max(dot(N,normalize(V+sunDirection)),0.);
           float rough=.034+.028*run+.035*min(wakeFlash,1.);

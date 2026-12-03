@@ -9,8 +9,8 @@ export const FrameTransmission=createContext<{sampler:{value:Texture};size:Vecto
 const isNatureRoot=(object:Object3D)=>object.name==='three_dimensional_nature'||object.name==='nature_environment'
 const isDeskRoot=(object:Object3D)=>object.name==='workbench_and_tools'||object.name==='tool_contact_shadows'
 
-function frameTargets(){
- const colour=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2,depthBuffer:true})
+function frameTargets(samples=2){
+ const colour=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples,depthBuffer:true})
  const transmitted=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,depthBuffer:false,generateMipmaps:true,minFilter:LinearMipmapLinearFilter})
  return {colour,transmitted,dispose(){colour.dispose();transmitted.dispose()}}
 }
@@ -71,7 +71,7 @@ export function FrameRendering({children}:{children:ReactNode}){
     root.traverseVisible(object=>{if(fits&&object instanceof Mesh)fits=extendBounds(deskBounds,object,object.geometry,projection)})
    }
    // Quantise the upper boundary and keep it for this view so flower movement doesn't reallocate every frame.
-   const coverage=fits&&!deskBounds.isEmpty()?Math.max(.5,Math.min(1,Math.ceil((deskBounds.max.y+.025)*8)/8)):1
+   const coverage=fits&&!deskBounds.isEmpty()?Math.max(.5,Math.min(1,Math.ceil((deskBounds.max.y+.025)*16)/16)):1
    deskBand=Math.max(deskBand,coverage)
    if(deskBand===1)return
    const height=Math.min(size.y,Math.ceil(size.y*deskBand))
@@ -93,9 +93,15 @@ export function FrameRendering({children}:{children:ReactNode}){
    let found=false;for(let parent:Object3D|null=object;parent;parent=parent.parent)if(isNatureRoot(parent)){found=true;break}
    outdoors.set(object,found);return found
   }
+  const findWater=()=>{
+   if(water?.parent)return
+   creekDepth?.dispose();creekDepth=undefined;water=undefined
+   const found=scene.getObjectByName('creek_surface')
+   if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}
+  }
   // Opaque desk surfaces cover much of the forest in the seated view. Write
   // their depth first, retaining explicit draw order and transparent sorting.
-  gl.setOpaqueSort((a,b)=>a.groupOrder-b.groupOrder||a.renderOrder-b.renderOrder||Number(onWorkbench(b.object))-Number(onWorkbench(a.object))||a.material.id-b.material.id||a.z-b.z||a.id-b.id)
+  gl.setOpaqueSort((a,b)=>Number(b.object===creekDepth?.proxy)-Number(a.object===creekDepth?.proxy)||a.groupOrder-b.groupOrder||a.renderOrder-b.renderOrder||Number(onWorkbench(b.object))-Number(onWorkbench(a.object))||a.material.id-b.material.id||a.z-b.z||a.id-b.id)
   scene.userData.frameTransmission=true
   const displays=new Map<Material,{before:Material['onBeforeCompile'];key:Material['customProgramCacheKey'];linear:{value:number};exposure:{value:number}}>()
   const prepareDisplay=(material:Material)=>{
@@ -120,16 +126,17 @@ export function FrameRendering({children}:{children:ReactNode}){
   scene.userData.warmFrame=(camera:Parameters<typeof gl.render>[1])=>{
    const previous=gl.getRenderTarget(),pending:Promise<unknown>[]=[]
    try{
-    if(!water){const found=scene.getObjectByName('creek_surface');if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}}
+    findWater()
     gl.getDrawingBufferSize(size);frame.live.colour.setSize(size.x,size.y);sizeTransmission(frame.live.transmitted,size.x,size.y);frame.transmission.size.copy(size)
     gl.initRenderTarget(frame.live.colour);water?.userData.warmOptics?.(gl)
     gl.setRenderTarget(frame.live.colour)
-    if(creekDepth)pending.push(gl.compileAsync(creekDepth.scene,camera))
+    if(creekDepth&&creekDepth.proxy.parent===creekDepth.scene)pending.push(gl.compileAsync(creekDepth.scene,camera))
     gl.setRenderTarget(null);pending.push(gl.compileAsync(frame.output,frame.camera))
    }finally{gl.setRenderTarget(previous)}
    return Promise.all(pending)
   }
   gl.renderBufferDirect=function(camera,scene,geometry,material,object,group){
+   if(object===creekDepth?.proxy&&(phase!=='opaque'||camera!==view||gl.getRenderTarget()!==activeColour))return
    // Keep the workbench present for real shadow maps, but omit its colour from
    // the cached outdoor pass. It is drawn live in front of that pass every frame.
    if(rootScene.userData.frameLinearTarget&&gl.getRenderTarget()===rootScene.userData.frameLinearTarget){
@@ -140,7 +147,8 @@ export function FrameRendering({children}:{children:ReactNode}){
    if(phase!=='idle'&&camera===view&&gl.getRenderTarget()===activeColour){
     if(rootScene.userData.frameNatureCached&&inNature(object))return
     const transmission=material.userData.frameTransmission===true
-    const overlay=object!==water&&(material.transparent||transmission)
+    const contactShadow=object.parent?.name==='tool_contact_shadows'
+    const overlay=object!==water&&(transmission||material.transparent&&!contactShadow)
     if(phase==='opaque'&&overlay){
      hasOverlay=true
      hasTransmission||=transmission
@@ -160,7 +168,7 @@ export function FrameRendering({children}:{children:ReactNode}){
    if(object!==scene||gl.getRenderTarget()||!gl.autoClear||phase!=='idle')return render.call(this,object,camera)
    const deskRatio: number|undefined=scene.userData.frameDeskPixelRatio
    const wanted: number|undefined=scene.userData.runtimeTimings?.ready?deskRatio??scene.userData.framePixelRatio:undefined
-   const buffers=deskRatio!==undefined?(desk??=frameTargets()):wanted!==undefined&&scene.userData.restingResolution?.active?(resting??=frameTargets()):frame.live
+   const buffers=deskRatio!==undefined?(desk??=frameTargets(0)):wanted!==undefined&&scene.userData.restingResolution?.active?(resting??=frameTargets()):frame.live
    if(wanted===undefined)gl.getDrawingBufferSize(size)
    else {gl.getSize(size).multiplyScalar(wanted).floor();size.set(Math.max(1,size.x),Math.max(1,size.y))}
    const outdoor=scene.background
@@ -184,14 +192,16 @@ export function FrameRendering({children}:{children:ReactNode}){
    if(measureGlass)projection.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)
    const autoUV=plate?.matrixAutoUpdate
    if(plate){backgroundMatrix.copy(plate.matrix);plate.matrixAutoUpdate=false;plate.matrix.scale(1,band)}
+   findWater()
+   const depthProxy=creekDepth?.proxy
    try{
     phase='opaque';gl.setRenderTarget(colour);gl.autoClear=true
-    if(!water){const found=scene.getObjectByName('creek_surface');if(found instanceof Mesh){water=found;creekDepth=creekDepthPass(water)}}
-    if(creekDepth&&water?.visible){
-     creekDepth.sync();gl.shadowMap.autoUpdate=false;render.call(this,creekDepth.scene,lens)
-     gl.shadowMap.autoUpdate=shadow;gl.autoClear=false
+    if(creekDepth&&depthProxy&&water?.visible){
+     if(depthProxy.parent!==scene)scene.add(depthProxy)
+     creekDepth.sync()
     }
     render.call(this,scene,lens)
+    if(depthProxy)depthProxy.visible=false
     // A view without glass needs no transmission mip chain. If every overlay
     // is outside this frustum, the resolved opaque image is already complete.
     if(hasTransmission){
@@ -232,6 +242,7 @@ export function FrameRendering({children}:{children:ReactNode}){
     phase='idle';gl.setRenderTarget(null);gl.autoClear=true
     render.call(this,frame.output,frame.camera)
    }finally{
+    if(depthProxy)depthProxy.visible=false
     if(plate){plate.matrix.copy(backgroundMatrix);plate.matrixAutoUpdate=autoUV!}
     phase='idle';view=undefined;activeColour=frame.live.colour;gl.autoClear=clear;gl.shadowMap.autoUpdate=shadow;gl.info.autoReset=reset;gl.setRenderTarget(null)
    }

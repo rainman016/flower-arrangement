@@ -190,10 +190,23 @@ function summarize(probe, subject) {
 }
 
 async function waitForRest(page) {
-  await page.waitForFunction(() => {
-    const state = window.__coreInspect.scene.userData.restingResolution
-    return !state || state.active
-  }, null, { timeout: 12000 })
+  try {
+    await page.waitForFunction(() => {
+      const state = window.__coreInspect.scene.userData.restingResolution
+      return !state || state.active
+    }, null, { timeout: 12000 })
+  } catch (error) {
+    const observed = await page.evaluate(() => {
+      const { scene, camera, world } = window.__coreInspect
+      return {
+        hidden: document.hidden, stage: document.querySelector('main')?.dataset.stage,
+        pose: [...camera.position.toArray(), ...camera.quaternion.toArray()],
+        active: world.active, stroke: !!world.stroke, pouring: !!world.pouring,
+        resting: scene.userData.restingResolution, ratio: scene.userData.framePixelRatio,
+      }
+    }).catch(() => null)
+    throw new Error('未在 12 秒内观察到停手清晰档 ' + JSON.stringify(observed), { cause: error })
+  }
 }
 
 async function activeDraw(page, id) {
@@ -375,9 +388,16 @@ async function measure(label, build, sceneId) {
 
 try {
   const results = []
+  const reverse = process.env.FLOWER_REVERSE_ORDER === '1'
   for (const sceneId of sceneIds) {
-    const before = await measure('before', beforeBuild, sceneId)
-    const after = await measure('after', afterBuild, sceneId)
+    let before, after
+    if (reverse) {
+      after = await measure('after', afterBuild, sceneId)
+      before = await measure('before', beforeBuild, sceneId)
+    } else {
+      before = await measure('before', beforeBuild, sceneId)
+      after = await measure('after', afterBuild, sceneId)
+    }
     assert.equal(before.gpu, after.gpu, '前后使用同一显卡')
     const differences = { orbit: { movingP95Ms: after.orbit.moving.p95Ms - before.orbit.moving.p95Ms } }
     for (const key of ['vase', 'flower']) differences[key] = {
@@ -387,7 +407,8 @@ try {
     }
     results.push({ before, after, differences })
     await writeFile(resolve(output, 'report.json'), JSON.stringify({
-      viewport, offline: true, timing: 'trusted pointer to WebGL draw submission, not physical GPU presentation', results,
+      viewport, offline: true, order: reverse ? 'candidate-first' : 'reference-first',
+      timing: 'trusted pointer to WebGL draw submission, not physical GPU presentation', results,
     }, null, 2))
   }
 } finally {

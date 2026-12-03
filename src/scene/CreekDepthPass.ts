@@ -19,5 +19,5 @@ export function creekDepthPass(water:Mesh){
     }gl_FragColor=vec4(0.);
    }`})
  const scene=new Scene(),proxy=new Mesh(water.geometry,material);proxy.name='creek_opaque_depth';proxy.matrixAutoUpdate=false;scene.add(proxy)
- return {scene,sync(){water.updateWorldMatrix(true,false);proxy.matrix.copy(water.matrixWorld);proxy.matrixWorldNeedsUpdate=true;proxy.visible=true;for(let parent:Mesh|import('three').Object3D|null=water;parent;parent=parent.parent)proxy.visible&&=parent.visible},dispose(){material.dispose()}}
+ return {scene,proxy,sync(){water.updateWorldMatrix(true,false);proxy.matrix.copy(water.matrixWorld);proxy.matrixWorldNeedsUpdate=true;proxy.visible=true;for(let parent:Mesh|import('three').Object3D|null=water;parent;parent=parent.parent)proxy.visible&&=parent.visible},dispose(){proxy.removeFromParent();material.dispose()}}
 }

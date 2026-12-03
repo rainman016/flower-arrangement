@@ -60,7 +60,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
   const {camera,gl,invalidate,size,scene}=useThree()
   const view=useMemo(()=>deskView(size.width,size.height),[size.width,size.height])
   const arrival=useMemo(()=>arrivalFraming(size.width,size.height,view),[size.width,size.height,view])
-  const live=useRef({enteredAt:0,lookX:0,lookY:0,drag:false,x:0,y:0,flowStart:0,notified:false,offer:0,lastOffset:0,scene:'',stage:''})
+  const live=useRef({enteredAt:0,approachHold:0,approachPaused:0,lookX:0,lookY:0,drag:false,x:0,y:0,flowStart:0,notified:false,offer:0,lastOffset:0,scene:'',stage:''})
   const framing=useRef({from:0,value:0,target:0,start:0,lift:0})
   const bottleFrame=useRef({key:'',layout:'',bounds:new Box3(),eye:new Vector3()})
   const active=useRef<Motion|null>(null),carrying=useRef<Hand|null>(null)
@@ -75,11 +75,12 @@ export default function RitualControls({world}:{world:CoreWorld}){
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
     if(t.stage!==ritual.stage||t.scene!==ritual.sceneId){
       t.enteredAt=now;t.stage=ritual.stage;t.scene=ritual.sceneId
-      if(ritual.stage==='arrival'){t.lookX=0;t.lookY=0}
+      if(ritual.stage==='arrival'){t.lookX=0;t.lookY=0;t.approachHold=0;t.approachPaused=0}
     }
     // Slow frames must not extend a moving-eye shot that itself forces reflections.
     const elapsed=(now-t.enteredAt)/1000
-    const approach=ritual.stage==='arrival'&&!reduced?1-smooth(Math.min(1,elapsed/4)):0
+    const arrivalTime=Math.max(0,(t.approachHold||now)-t.enteredAt-t.approachPaused)
+    const approach=ritual.stage==='arrival'&&!reduced?1-smooth(Math.min(1,arrivalTime/4000)):0
     const recenter=ritual.stage==='arrival'?1:ritual.stage==='opening'&&!reduced?1-smooth(Math.min(1,elapsed/1.25)):0
     const offering=s.offering&&ritual.stage==='bless'&&!reduced?Math.sin(Math.PI*Math.min(1,(now-s.offering)/1600)):0
     const focus=framing.current,target=Number((ritual.stage==='trim'||ritual.stage==='observe')&&!!s.heldId)
@@ -157,7 +158,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
       if(!sample||sample.scene!==ritual.sceneId)camera.userData.approach={scene:ritual.sceneId,first:camera.position.z,last:camera.position.z}
       else sample.last=camera.position.z
     }
-    if(approach||recenter&&elapsed<1.3||offering>.001)invalidate()
+    if(approach&&!t.approachHold||recenter&&elapsed<1.3||offering>.001)invalidate()
     if(world.vase && active.current?.id!=='vase'&&carrying.current?.id!=='vase'){
       world.vase.position.set(work.vase.x,work.tools.vaseY,work.vase.z-.025-offering*.058)
     }
@@ -464,6 +465,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
     const stopOrbit=()=>{
       t.drag=false
       delete scene.userData.orbitDragging
+      if(t.approachHold){t.approachPaused+=performance.now()-t.approachHold;t.approachHold=0;invalidate()}
     }
     const endPress=()=>{
       const g=active.current;active.current=null
@@ -558,7 +560,7 @@ export default function RitualControls({world}:{world:CoreWorld}){
       const movingTrim=stage==='trim'&&s.trimMoving
       // Close inspection and clipping belong to CoreControls.
       if(stage==='observe'||stage==='trim'&&!movingTrim)return
-      if(stage==='arrival'){t.drag=true;scene.userData.orbitDragging=true;t.x=e.clientX;t.y=e.clientY;canvas.setPointerCapture(e.pointerId);intercept(e);return}
+      if(stage==='arrival'){t.drag=true;t.approachHold=performance.now();scene.userData.orbitDragging=true;t.x=e.clientX;t.y=e.clientY;canvas.setPointerCapture(e.pointerId);intercept(e);return}
       if(stage==='bless'){
         const hit=pick(e);if(isOfferingTarget(hit)){useCoreStore.setState({offering:performance.now()});s.updateRitual({line:1});invalidate()}
         intercept(e);return

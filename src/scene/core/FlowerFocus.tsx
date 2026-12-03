@@ -21,6 +21,7 @@ function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
   // gesture; the desk, glass, vase and every stem still share the live depth buffer.
   let garden=new WebGLRenderTarget(1,1,{type:UnsignedInt101111Type,format:RGBFormat,samples:2}),nextGarden=garden.clone()
   let gardenPart=0,gardenTime=0,gardenPartStarted=-Infinity,fastDeskFrames=0
+  let sampledMovingGarden=false,pauseMovingGarden=false
   const gardenCamera=new Matrix4(),gardenProjection=new Matrix4()
   let gardenWidth=0,gardenHeight=0,gardenReady=false,lastDeskChange=-Infinity
   let gardenWake:ReturnType<typeof setTimeout>|undefined
@@ -159,6 +160,7 @@ function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
       }
       if(sceneChanged||gardenWidth!==w||gardenHeight!==h||!gardenCamera.equals(camera.matrixWorld)||!gardenProjection.equals(camera.projectionMatrix)){
         gardenPart=0;gardenReady=false;lastDeskChange=now
+        fastDeskFrames=0;sampledMovingGarden=false;pauseMovingGarden=false
         gardenWidth=w;gardenHeight=h;gardenCamera.copy(camera.matrixWorld);gardenProjection.copy(camera.projectionMatrix)
       }
       const busy=world.active||world.stroke||world.pouring||scene.userData.orbitDragging
@@ -175,19 +177,23 @@ function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
             gardenPart=0;gl.render(scene,camera);return
           }
           const still=scene.userData.restingResolution?.active===true
+          if(still)pauseMovingGarden=false
+          else if(sampledMovingGarden&&delta>.025)pauseMovingGarden=true
+          sampledMovingGarden=false
           fastDeskFrames=!still&&delta>0&&delta<=.019?Math.min(4,fastDeskFrames+1):0
+          if(pauseMovingGarden)gardenPart=0
           if(gardenPart&&now-gardenPartStarted>420)gardenPart=0
           const due=gardenPart!==0||now-lastGarden>=gardenInterval
-          const refresh=due&&(still||fastDeskFrames>=4)
+          const refresh=due&&(still||!pauseMovingGarden&&fastDeskFrames>=4)
           if(refresh&&still)advanceGarden(scene,camera,w,h,now)
           else if(due&&!refresh)gardenStats.deferred++
           gardenStats.reused++
           drawCachedDesk(scene,camera,nature,sun,true,deskRatio)
           // Submit the moving hand before spending spare time on a background slice.
-          if(refresh&&!still){fastDeskFrames=0;advanceGarden(scene,camera,w,h,now)}
+          if(refresh&&!still){fastDeskFrames=0;sampledMovingGarden=true;advanceGarden(scene,camera,w,h,now)}
           return
         }
-        fastDeskFrames=0
+        fastDeskFrames=0;sampledMovingGarden=false;pauseMovingGarden=false
         if(gardenReady&&!busy&&!subject){
           if(active)restore()
           const refresh=!sun?.shadow.needsUpdate&&(gardenPart!==0||now-lastGarden>=gardenInterval)
@@ -206,7 +212,7 @@ function createFocusView(gl:WebGLRenderer,invalidate:()=>void){
           }
         }
       }
-    }else {gardenPart=0;fastDeskFrames=0;lastDeskChange=performance.now()}
+    }else {gardenPart=0;fastDeskFrames=0;sampledMovingGarden=false;pauseMovingGarden=false;lastDeskChange=performance.now()}
     if(!subject||(!state.vaseFocus&&!pour&&stage!=='trim'&&stage!=='observe')){
       if(active)restore()
       gl.render(scene,camera);return

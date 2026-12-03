@@ -147,8 +147,9 @@ export function InteractionResolution({world}:{world:CoreWorld}){
         b.resting.ratio=ratio
         // Repaint ambient movement less often while displaying more pixels.
         b.resting.ambientInterval=ratio>b.interactiveRatio*1.15?125:0
-        // A single post-load resize sets the display size for both quality modes.
-        if(scene.userData.frameTransmission)setCanvasRatio(b.deskRatio)
+        // Supersample the scene targets, then present at the physical display density.
+        // Filling a second supersampled backbuffer adds no screen detail.
+        if(scene.userData.frameTransmission)setCanvasRatio(Math.min(b.deskRatio,window.devicePixelRatio||1))
         setRatio(ratio)
         b.resting.width=Math.floor(size.width*ratio);b.resting.height=Math.floor(size.height*ratio)
       }else wakeAfterQuiet(now)
